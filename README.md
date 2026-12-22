@@ -463,6 +463,15 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
 
+## Try it on your computer
+
+`npm run demo` starts the app at http://localhost:9000 with sample stores. Payments and email are faked,
+so nothing is charged or sent. It needs a local MySQL and only uses a database named `grabrush_demo`.
+
+- Set `DEMO_DB_PORT`, `DEMO_DB_USER` and `DEMO_DB_PASSWORD` if yours is not root with no password on 3306.
+- `npm run demo -- --reset` starts again with fresh sample data. Pickup times are set when the data is added.
+- Customer `cust@test.local`, vendor `vend@test.local`, both with password `Pass1234`. These exist only in the demo.
+
 ## Tests
 
 The tests use a throwaway MySQL or MariaDB database whose name must end in `_test`. They delete its data. They never contact Stripe, Gmail or a map service.
