@@ -5,6 +5,7 @@ const logger = require('./logger');
 const listings = require('./listings');
 const orders = require('./orders');
 const { getProvider } = require('./payments');
+const { pool } = require('../database');
 const { listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
@@ -127,6 +128,21 @@ router.get('/api/notifications', api(async req => {
 router.post('/api/notifications/read', api(async req => {
   await markAllRead('customer', req.session.userId);
   return {};
+}));
+
+// Deal alerts: off unless the customer turns them on.
+async function alertSettings(userId) {
+  const [[user]] = await pool.execute('SELECT deal_alerts, deal_alerts_favorites_only FROM users WHERE id = ?', [userId]);
+  return { dealAlerts: !!user.deal_alerts, favoritesOnly: !!user.deal_alerts_favorites_only };
+}
+
+router.get('/api/deal-alerts', api(req => alertSettings(req.session.userId)));
+
+router.put('/api/deal-alerts', api(async req => {
+  const { dealAlerts, favoritesOnly } = req.body;
+  if (typeof dealAlerts !== 'boolean' || typeof favoritesOnly !== 'boolean') throw new orders.OrderError(400, 'Choose on or off');
+  await pool.execute('UPDATE users SET deal_alerts = ?, deal_alerts_favorites_only = ? WHERE id = ?', [dealAlerts, favoritesOnly, req.session.userId]);
+  return alertSettings(req.session.userId);
 }));
 
 // Mounted before the JSON body parser, because the signature covers the raw body.

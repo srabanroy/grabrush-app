@@ -169,7 +169,7 @@
   async function save(e){
     e.preventDefault();
     const payload = new FormData();
-    ['name','description','category','price','is_premium','enable_today','brand','size','grocery_type','expiry_date'].forEach(k => payload.append(k, field(k).value));
+    ['name','description','category','price','is_premium','enable_today','brand','size','grocery_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'].forEach(k => payload.append(k, field(k).value));
     payload.append('discount', field('discount').value || '0');
     payload.append('quantity', field('quantity').value || '0');
     ['pickup_start_time','pickup_end_time'].forEach(k => payload.append(k, field(k).value ? new Date(field(k).value).toISOString() : ''));

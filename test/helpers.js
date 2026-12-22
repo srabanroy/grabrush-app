@@ -35,7 +35,7 @@ async function stopApp() {
 }
 
 async function resetData() {
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'scheduled_offers', 'products', 'vendors', 'users']) {
+  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
     await pool.query(`DELETE FROM ${table}`);
   }
 }

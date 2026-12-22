@@ -55,9 +55,11 @@
         <label>Phone<input name="business_contact" type="tel" maxlength="20" required></label>
         <label>Type of business<select name="business_type"><option value="restaurant">Restaurant</option><option value="grocery">Grocery store</option></select></label>
         <label>Closing time<input name="closing_time" type="time"></label>
+        <label>Dine-in refund if not served (%)<input name="dine_in_refund_percent" type="number" min="10" max="100" step="1" required></label>
         <label>Logo URL<input name="logo_url" type="url" placeholder="https://..."></label>
       </div>
       <input type="hidden" name="lat"><input type="hidden" name="lng">
+      <p class="map-status">Mark dine-in orders as served. Any left open 30 minutes after dine-in ends are partly refunded automatically at the rate above.</p>
       <p id="mapStatus" class="map-status"></p>
       <button type="button" class="plain" id="useLocation">Use my current location for the store</button>
       <button type="submit">Save</button>
@@ -84,7 +86,7 @@
  const storeForm = document.getElementById('storeForm');
  function showPoint(){ document.getElementById('mapStatus').textContent = storeForm.lat.value ? 'Map location saved. Customers see how far away you are.' : 'No map location yet, so customers can\'t see how far away you are. Press the button below while you are at the store.'; }
  function fillStore(vendor){
-   ['location','business_contact','business_type','logo_url','lat','lng'].forEach(k => { storeForm[k].value = vendor[k] ?? ''; });
+   ['location','business_contact','business_type','logo_url','lat','lng','dine_in_refund_percent'].forEach(k => { storeForm[k].value = vendor[k] ?? ''; });
    storeForm.closing_time.value = (vendor.closing_time || '').slice(0,5);
    showPoint();
  }

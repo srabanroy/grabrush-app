@@ -156,7 +156,7 @@
           <line x1="8" y1="2" x2="8" y2="6"/>
           <line x1="3" y1="10" x2="21" y2="10"/>
         </svg>
-        Schedule an offer
+        Offers
       </a>
     </div>
 
@@ -233,8 +233,8 @@
               : (o.description || o.item_title || '');
             
             const pickupWindow = formatPickupWindow(o.pickup_start_time, o.pickup_end_time);
-            const statusClass = o.status === 'cancelled' ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'done' : 'in_progress';
-            const statusText = o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'In Progress';
+            const statusClass = ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'done' : 'in_progress';
+            const statusText = o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'In Progress';
             
             orderCard.innerHTML = `
               <div class="order-left">
@@ -253,7 +253,7 @@
                       <circle cx="12" cy="12" r="10"/>
                       <polyline points="12 6 12 12 16 14"/>
                     </svg>
-                    Pickup: ${pickupWindow}
+                    ${o.dine_in ? 'Dine in' : 'Pickup'}: ${pickupWindow}
                   </div>
                 ` : ''}
               </div>

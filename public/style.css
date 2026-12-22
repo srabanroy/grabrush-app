@@ -1347,7 +1347,7 @@ body:has(.bottom-nav) { max-width: none; }
 
 /* Groceries */
 .item-brand { font-size: 12px; font-weight: 600; color: #595959; }
-.item-size { font-weight: 400; color: #595959; }
+.item-size { font-size: 13px; font-weight: 400; color: #595959; }
 .fresh-until { font-size: 13px; font-weight: 600; color: #2e7d32; margin: 4px 0; }
 .shop-picker { display: flex; gap: 10px; overflow-x: auto; padding: 12px 0 4px; }
 .shop-chip { flex: 0 0 auto; width: auto; max-width: 200px; margin: 0; padding: 10px 14px; border: 1px solid #d0d0d0; border-radius: 10px; background: #fff; color: #222; text-align: left; cursor: pointer; }
@@ -1373,3 +1373,15 @@ body:has(.bottom-nav) { max-width: none; }
 .row[hidden], .row-2[hidden] { display: none !important; }
 .preview-title { font-size: 16px; margin: 8px 0; }
 .listing-preview { max-width: 260px; }
+
+/* Dine-in, offers and alerts */
+.dine-in-valid { font-size: 16px; font-weight: 700; color: #2e7d32; margin-bottom: 4px; }
+.dine-in-fields [hidden], .dine-in-fields[hidden] { display: none; }
+.favorites-only { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+.favorites-only input, .alert-settings input { width: auto; margin: 0; flex: none; }
+.alert-settings { background: #fff; border: 1px solid #e0e0e0; border-radius: 12px; padding: 16px; margin-bottom: 16px; color: #333; }
+.alert-settings[hidden] { display: none; }
+.alert-settings h3 { margin: 0 0 10px; font-size: 16px; }
+.alert-settings label { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
+.alert-settings p { margin: 6px 0 0; font-size: 13px; color: #595959; }
+.order-pill.unfulfilled { background: #fdecea; color: #8c1d18; }

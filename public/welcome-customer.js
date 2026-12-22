@@ -3,7 +3,8 @@
   const { esc, request, toast } = GR;
   const root = document.getElementById('homeSections');
   const state = { stores: [], boxes: [], products: [], favorites: [], term: '', sort: 'distance', category: 'all', location: GR.savedLocation(),
-    shop: null, groceryType: '', groceryDistance: '', groceryDiscount: '', groceryFresh: '' };
+    shop: null, groceryType: '', groceryDistance: '', groceryDiscount: '', groceryFresh: '',
+    favoritesOnly: false };
 
   const query = new URLSearchParams(window.location.search);
   const requested = query.get('category');
@@ -11,6 +12,7 @@
   if (requested) state.category = requested;
 
   const isFavorite = store => state.favorites.some(f => f.name === store.name);
+  const allowed = item => !state.favoritesOnly || isFavorite({ name: item.vendorName || item.name });
 
   function storeCard(store) {
     const favorite = isFavorite(store);
@@ -70,20 +72,20 @@
 
   function render() {
     drawGroceryFilters();
-    const prepare = items => GR.sortItems(GR.nearby(items, state.location).filter(i => GR.matches(i, state.term)), state.sort);
+    const prepare = items => GR.sortItems(GR.nearby(items, state.location).filter(i => allowed(i) && GR.matches(i, state.term)), state.sort);
     const allBoxes = prepare(state.boxes);
     const products = prepare(state.products);
     const storeSort = ['name', 'distance'].includes(state.sort) ? state.sort : 'distance';
     const withMatch = new Set([...allBoxes, ...products].map(i => i.vendorId));
     const stores = GR.sortItems(GR.nearby(state.stores, state.location)
-      .filter(s => GR.matches(s, state.term) || withMatch.has(s.id)), storeSort);
-    const none = state.term ? 'Nothing matches your search.' : null;
+      .filter(s => allowed(s) && (GR.matches(s, state.term) || withMatch.has(s.id))), storeSort);
+    const none = state.term ? 'Nothing matches your search.' : state.favoritesOnly ? 'Nothing here from your favorites right now. Tap a heart to save a store.' : null;
 
     const all = {
       stores: () => section('Restaurants and shops near you', stores, storeCard, { category: 'stores', empty: none || 'No stores near you yet. Try a wider search radius.' }),
       'mystery-box': () => section('Mystery box deals', allBoxes, GR.boxCard, { category: 'mystery-box', empty: none || 'No mystery boxes near you right now.' }),
-      today: () => section('Dish of the day', products.filter(p => p.today && p.category !== 'grocery'), GR.productCard, { empty: none || 'No dishes on offer today.' }),
-      'premium-dine-in': () => section('Premium', products.filter(p => p.isPremium || p.category === 'premium-dine-in'), GR.productCard, { category: 'premium-dine-in', empty: none || 'No premium dishes near you right now.' }),
+      today: () => section('Today\'s offers', products.filter(p => p.today), GR.productCard, { category: 'today', empty: none || 'No offers for today yet.' }),
+      'premium-dine-in': () => section('Premium and dine-in', products.filter(p => p.isPremium || p.dineIn || p.category === 'premium-dine-in'), GR.productCard, { category: 'premium-dine-in', empty: none || 'No premium dishes near you right now.' }),
       grocery: () => section('Grocery deals', products.filter(p => isGroceryItem(p) && (state.category !== 'grocery' || passesGroceryFilters(p))), GR.productCard,
         { category: 'grocery', empty: none || (state.category === 'grocery' && state.products.some(isGroceryItem) ? 'No groceries match these filters.' : 'No grocery deals near you right now.') }),
       deals: () => section('All deals', products.filter(p => p.savePercent > 0), GR.productCard, { category: 'deals', empty: none || 'No discounted items near you right now.' })
@@ -199,6 +201,7 @@
   const clear = document.querySelector('.search-clear');
   input.addEventListener('input', () => { state.term = input.value; clear.classList.toggle('visible', !!input.value.trim()); render(); });
   clear.addEventListener('click', () => { input.value = ''; state.term = ''; clear.classList.remove('visible'); render(); });
+  document.getElementById('favoritesOnly').addEventListener('change', e => { state.favoritesOnly = e.target.checked; render(); });
   document.getElementById('sortSelect').addEventListener('change', e => { state.sort = e.target.value; render(); });
 
   document.getElementById('shopPicker').addEventListener('click', e => {

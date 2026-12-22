@@ -9,26 +9,27 @@
     const now = Date.now();
     const start = order.pickupStart ? new Date(order.pickupStart).getTime() : 0;
     const end = new Date(order.pickupEnd).getTime();
-    if (now > end) return 'Pickup time has passed';
-    return now < start ? `Pickup opens in ${GR.duration(start - now)}` : `${GR.duration(end - now)} left to pick up`;
+    if (now > end) return order.dineIn ? 'Dine-in has ended' : 'Pickup time has passed';
+    return now < start ? `${order.dineIn ? 'Dine-in' : 'Pickup'} opens in ${GR.duration(start - now)}` : `${GR.duration(end - now)} left to ${order.dineIn ? 'dine in' : 'pick up'}`;
   }
 
   function orderBlock(order) {
-    const cancelled = order.status === 'cancelled';
+    const cancelled = ['cancelled', 'unfulfilled'].includes(order.status);
     return `<div class="order-status-section">
       <div class="order-status-card">
         <div class="order-status-left">
           <div class="order-status-icon" ${cancelled ? 'style="background:#9e9e9e"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" aria-hidden="true">${cancelled ? '<path d="M6 6l12 12M18 6L6 18"/>' : '<polyline points="20 6 9 17 4 12"/>'}</svg></div>
-          <div><div class="order-status-text">${cancelled ? 'Cancelled' : order.status === 'completed' ? 'Picked up' : order.status === 'ready' ? 'Ready for pickup' : 'Order placed'}</div>
+          <div><div class="order-status-text">${order.status === 'unfulfilled' ? `Not fulfilled. ${money(order.refundAmount)} refunded` : cancelled ? 'Cancelled' : order.status === 'completed' ? (order.dineIn ? 'Served' : 'Picked up') : order.status === 'ready' ? (order.dineIn ? 'Table ready' : 'Ready for pickup') : 'Order placed'}</div>
           <div class="order-number">Order #${order.id}</div></div>
         </div>
       </div>
+      ${order.dineIn && !cancelled ? `<div class="dine-in-valid">Valid for dine-in until ${GR.time(order.pickupEnd)}</div>` : ''}
       <div class="pickup-time-large">${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</div>
       ${cancelled || order.status === 'completed' ? '' : `<div class="pickup-countdown" data-order="${order.id}">${countdown(order)}</div>`}
       ${order.closingTime ? `<div class="shop-closes-row"><span>Store closes</span><span style="font-weight:600">${GR.clock(order.closingTime)}</span></div>` : ''}
       <div class="order-details-section" style="padding-left:0;padding-right:0">
         <div class="detail-row"><span class="detail-label">Item</span><span class="detail-value">${order.quantity} × ${esc(order.name)}</span></div>
-        <div class="detail-row"><span class="detail-label">Pick up from</span><span class="detail-value">${esc(order.vendorName)}</span></div>
+        <div class="detail-row"><span class="detail-label">${order.dineIn ? 'Dine in at' : 'Pick up from'}</span><span class="detail-value">${esc(order.vendorName)}</span></div>
         <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${order.pickupLocation ? `<a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(order.pickupLocation)}" target="_blank" rel="noopener">${esc(order.pickupLocation)}</a>` : 'Ask the store'}</span></div>
         <div class="detail-row"><span class="detail-label">Price</span><span class="detail-value">${money(order.price)}</span></div>
       </div>

@@ -24,6 +24,9 @@ module.exports = {
   // Reminders before the pickup deadline, and the last call.
   pickupReminderHours: 3,
   pickupLastCallHours: 1,
+  // Dine-in orders the store never marks as served are partly refunded this long after dine-in ends.
+  dineInGraceMinutes: 30,
+  minDineInRefundPercent: 10,
   lowStockThreshold: 2,
   // How long stock stays reserved for an unpaid checkout. Stripe's minimum is 30 minutes.
   checkoutHoldMinutes: 31,

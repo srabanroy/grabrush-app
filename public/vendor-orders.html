@@ -52,7 +52,7 @@
       <div class="orders-grid" id="grid-completed"></div>
     </div>
     <div class="orders-section" id="section-cancelled">
-      <h2>Cancelled</h2>
+      <h2>Cancelled or not served</h2>
       <div class="orders-grid" id="grid-cancelled"></div>
     </div>
   </div>
@@ -72,12 +72,12 @@
       const div=document.createElement('div'); div.className='order-card';
       const type = o.order_type==='mystery_box' ? 'Mystery Box' : 'Product';
       const details = o.order_type==='mystery_box' ? (o.mystery_box_product_names || 'Surprise selection') : (o.description || o.item_title || '');
-  div.innerHTML = `<div class="order-left">\n        <div class="order-title">#${o.id}: ${o.quantity} × ${GR.esc(o.item_title || type)}</div>\n        <div class="order-details">${GR.esc(details)}</div>\n        ${pickupWindow(o.pickup_start_time,o.pickup_end_time)?`<div class='order-pickup'>Pickup: ${pickupWindow(o.pickup_start_time,o.pickup_end_time)}</div>`:''}\n      </div>\n      <div class="order-right">\n        <div class="order-price">$${Number(o.price).toFixed(2)}</div>\n        <div class="status-pill status-${o.status}">${o.status==='in_progress' ? 'New' : o.status.replace('_',' ')}</div>\n        <div class="order-actions"></div>\n      </div>`;
+  div.innerHTML = `<div class="order-left">\n        <div class="order-title">#${o.id}: ${o.quantity} × ${GR.esc(o.item_title || type)}</div>\n        <div class="order-details">${GR.esc(details)}</div>\n        ${pickupWindow(o.pickup_start_time,o.pickup_end_time)?`<div class='order-pickup'>${o.dine_in?'Dine in':'Pickup'}: ${pickupWindow(o.pickup_start_time,o.pickup_end_time)}</div>`:''}\n      </div>\n      <div class="order-right">\n        <div class="order-price">$${Number(o.price).toFixed(2)}</div>\n        <div class="status-pill status-${o.status}">${o.status==='in_progress' ? 'New' : o.status==='unfulfilled' ? `Not served, $${Number(o.refund_amount).toFixed(2)} refunded` : o.status.replace('_',' ')}</div>\n        <div class="order-actions"></div>\n      </div>`;
       const actions = div.querySelector('.order-actions');
       if(o.status==='in_progress'){
-        const btn=document.createElement('button'); btn.textContent='Mark as Ready'; btn.onclick=()=>updateStatus(o.id,'ready'); actions.appendChild(btn);
+        const btn=document.createElement('button'); btn.textContent=o.dine_in ? 'Table Ready' : 'Mark as Ready'; btn.onclick=()=>updateStatus(o.id,'ready'); actions.appendChild(btn);
       } else if(o.status==='ready'){
-        const btn=document.createElement('button'); btn.textContent='Mark as Completed'; btn.className='secondary'; btn.onclick=()=>updateStatus(o.id,'completed'); actions.appendChild(btn);
+        const btn=document.createElement('button'); btn.textContent=o.dine_in ? 'Mark as Served' : 'Mark as Completed'; btn.className='secondary'; btn.onclick=()=>updateStatus(o.id,'completed'); actions.appendChild(btn);
       }
       return div;
     }
@@ -87,6 +87,7 @@
         const data = await fetchJSON('/vendor/orders?limit=200');
         if(!data.success) throw new Error('Failed to load orders');
         const byStatus = { in_progress: [], ready: [], completed: [], cancelled: [] };
+        data.data.forEach(o=>{ if(o.status==='unfulfilled') byStatus.cancelled.push(o); });
         data.data.forEach(o=>{ if(byStatus[o.status]) byStatus[o.status].push(o); });
         ['in_progress','ready','completed','cancelled'].forEach(st => {
           const grid=document.getElementById('grid-'+st); grid.innerHTML='';

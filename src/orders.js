@@ -5,7 +5,8 @@ const config = require('./config');
 const { getProvider } = require('./payments');
 const { loadItem, toCents } = require('./listings');
 const { notify } = require('./notifications');
-const { sendOrderConfirmation, sendCancellation, sendPickupReminder } = require('./email');
+const { sendOrderConfirmation, sendCancellation, sendPickupReminder, sendDineInRefund } = require('./email');
+const { publishOffers } = require('./offers');
 const { validTimeZone } = require('./dates');
 
 const HOUR = 60 * 60 * 1000;
@@ -148,12 +149,13 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
-          line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR), checkout.insertId]);
+          line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), checkout.insertId]);
     }
     return { id: checkout.insertId, lines, email: users[0].email };
   });
@@ -321,6 +323,7 @@ function toOrder(row) {
     vendorContact: row.business_contact,
     pickupLocation: row.location,
     closingTime: row.closing_time ? String(row.closing_time).slice(0, 5) : null,
+    dineIn: !!row.dine_in,
     pickupStart: row.pickup_start_time,
     pickupEnd: row.pickup_end_time,
     cancelBy: deadline,
@@ -470,7 +473,7 @@ async function sendPickupReminders(now = new Date()) {
       const left = minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
       try {
         await notify('customer', row.user_id, {
-          title: `Pick up order #${row.id} within ${left}`,
+          title: row.dine_in ? `Dine in within ${left}: order #${row.id}` : `Pick up order #${row.id} within ${left}`,
           body: `${row.item_name} from ${row.business_name}. ${config.latePickupPolicy}`.slice(0, 500),
           link: `/order-confirmation?checkout=${row.checkout_id}`
         });
@@ -478,6 +481,38 @@ async function sendPickupReminders(now = new Date()) {
       } catch (error) {
         logger.error(`Pickup reminder for order ${row.id} failed`, error);
       }
+    }
+  }
+}
+
+// Dine-in orders the store never marked as served get part of the price back automatically.
+async function refundUnfulfilledDineIn(now = new Date()) {
+  const cutoff = new Date(now.getTime() - config.dineInGraceMinutes * 60000);
+  const [due] = await pool.execute(
+    `SELECT o.id, o.user_id, o.vendor_id, o.price, o.item_name, o.checkout_id, v.business_name, v.dine_in_refund_percent, u.email
+     FROM orders o JOIN vendors v ON v.id = o.vendor_id LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.dine_in = TRUE AND o.status IN ('in_progress','ready') AND o.checkout_id IS NOT NULL AND o.pickup_end_time < ? LIMIT 100`, [cutoff]);
+  for (const order of due) {
+    const percent = Math.min(Math.max(order.dine_in_refund_percent, config.minDineInRefundPercent), 100);
+    const refund = money(Math.round(toCents(order.price) * percent / 100));
+    const [claimed] = await pool.execute(
+      "UPDATE orders SET status = 'unfulfilled', refund_status = 'pending', refund_amount = ? WHERE id = ? AND status IN ('in_progress','ready')",
+      [refund, order.id]);
+    if (!claimed.affectedRows) continue;
+    await refundOrder(order.id);
+    try {
+      if (order.user_id) {
+        await notify('customer', order.user_id, {
+          title: `$${refund} back for order #${order.id}`,
+          body: `Your dine-in at ${order.business_name} wasn't fulfilled, so ${percent}% is being refunded.`, link: '/my-orders'
+        });
+        await sendDineInRefund(order.email, order, refund, percent);
+      }
+      await notify('vendor', order.vendor_id, {
+        title: `Order #${order.id} was not marked as served`, body: `${percent}% ($${refund}) was refunded to the customer.`, link: '/vendor/orders-page'
+      });
+    } catch (error) {
+      logger.error(`Dine-in refund notice for order ${order.id} failed`, error);
     }
   }
 }
@@ -495,9 +530,11 @@ async function sweep() {
     }
     const [refunds] = await pool.execute(
       `SELECT id FROM orders WHERE refund_status = 'failed'
-       OR (refund_status = 'pending' AND cancelled_at < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
+       OR (refund_status = 'pending' AND COALESCE(cancelled_at, pickup_end_time) < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
     for (const order of refunds) await refundOrder(order.id);
     await sendPickupReminders();
+    await refundUnfulfilledDineIn();
+    await publishOffers();
   } catch (error) {
     logger.error('Order upkeep failed', error);
   } finally {
@@ -507,5 +544,5 @@ async function sweep() {
 
 module.exports = {
   OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
-  confirmReturn, listOrders, getCheckout, cancelOrder, sendPickupReminders, sweep
+  confirmReturn, listOrders, getCheckout, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
 };

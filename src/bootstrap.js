@@ -188,6 +188,44 @@ async function initDatabase() {
   await ensureColumn('products','grocery_type','grocery_type VARCHAR(60) NULL');
   await ensureColumn('products','expiry_date','expiry_date DATE NULL');
 
+  // Dine-in: hours are the store's local time, every day
+  await ensureColumn('products','dine_in_enabled','dine_in_enabled BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn('products','dine_in_start','dine_in_start TIME NULL');
+  await ensureColumn('products','dine_in_end','dine_in_end TIME NULL');
+  await ensureColumn('products','service_charge_percent','service_charge_percent DECIMAL(5,2) NOT NULL DEFAULT 0');
+  await ensureColumn('vendors','dine_in_refund_percent','dine_in_refund_percent INT NOT NULL DEFAULT 10');
+
+  // Deal alerts are off until the customer turns them on
+  await ensureColumn('users','deal_alerts','deal_alerts BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn('users','deal_alerts_favorites_only','deal_alerts_favorites_only BOOLEAN NOT NULL DEFAULT TRUE');
+
+  // Timed discounts. An offer is on sale from publish_at until ends_at; past rows are the offer history.
+  await executeQuery(`CREATE TABLE IF NOT EXISTS offers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    product_id INT NULL,
+    product_name VARCHAR(200) NOT NULL,
+    original_price DECIMAL(10,2) NOT NULL,
+    discount_percent DECIMAL(5,2) NOT NULL,
+    random_min INT NULL,
+    random_max INT NULL,
+    offer_date DATE NOT NULL,
+    slot_start TIME NOT NULL,
+    slot_end TIME NOT NULL,
+    publish_at DATETIME NOT NULL,
+    starts_at DATETIME NOT NULL,
+    ends_at DATETIME NOT NULL,
+    repeats ENUM('none','daily','weekly','monthly') NOT NULL DEFAULT 'none',
+    repeat_day INT NULL,
+    series_id INT NULL,
+    announced_at DATETIME NULL,
+    cancelled_at DATETIME NULL,
+    created_at DATETIME NOT NULL,
+    INDEX (product_id, publish_at), INDEX (vendor_id, publish_at), INDEX (announced_at, publish_at),
+    FOREIGN KEY (vendor_id) REFERENCES vendors(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+  )`);
+
   await ensureColumn('mystery_boxes','description','description VARCHAR(500) NULL');
   await ensureColumn('mystery_boxes','original_price','original_price DECIMAL(10,2) NULL');
   await ensureColumn('mystery_boxes','image_url','image_url VARCHAR(500) NULL');
@@ -214,7 +252,7 @@ async function initDatabase() {
   )`);
 
   await executeQuery(`ALTER TABLE orders MODIFY COLUMN status
-    ENUM('in_progress','ready','completed','pending_payment','cancelled') DEFAULT 'in_progress'`);
+    ENUM('in_progress','ready','completed','pending_payment','cancelled','unfulfilled') DEFAULT 'in_progress'`);
   await ensureColumn('orders','checkout_id','checkout_id INT NULL, ADD INDEX (checkout_id)');
   await ensureColumn('orders','item_name','item_name VARCHAR(200) NULL');
   await ensureColumn('orders','quantity','quantity INT NOT NULL DEFAULT 1');
@@ -222,6 +260,9 @@ async function initDatabase() {
   await ensureColumn('orders','cancelled_at','cancelled_at DATETIME NULL');
   await ensureColumn('orders','refund_status',"refund_status ENUM('none','pending','refunded','failed') NOT NULL DEFAULT 'none'");
   await ensureColumn('orders','refund_amount','refund_amount DECIMAL(10,2) NULL');
+  await ensureColumn('orders','offer_id','offer_id INT NULL, ADD INDEX (offer_id)');
+  await ensureColumn('orders','dine_in','dine_in BOOLEAN NOT NULL DEFAULT FALSE');
+  await ensureColumn('orders','service_charge','service_charge DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('orders','reminded_at','reminded_at DATETIME NULL');
   await ensureColumn('orders','last_call_at','last_call_at DATETIME NULL');
 

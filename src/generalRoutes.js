@@ -125,6 +125,7 @@ router.get('/welcome', (req, res) => {
           <option value="name">Name (A–Z)</option>
           <option value="expiry">Expiring soonest</option>
         </select>
+        <label class="favorites-only"><input type="checkbox" id="favoritesOnly"> Favorites only</label>
       </div>
       <div id="groceryFilters" hidden>
         <div id="shopPicker" class="shop-picker" role="group" aria-label="Choose a shop"></div>
@@ -419,6 +420,12 @@ router.get('/account', (req, res) => {
             <h3 style="margin:0 0 10px; font-size:16px; color:#333;">Orders</h3>
             <p style="margin:0;"><a href="/my-orders" style="color:#2e7d32; font-weight:600;">See my orders</a></p>
           </div>
+          <div id="alertSettings" class="alert-settings" ${userType === 'customer' ? '' : 'hidden'}>
+            <h3>Deal alerts</h3>
+            <label><input type="checkbox" id="dealAlerts"> Tell me about new offers and mystery boxes</label>
+            <label><input type="checkbox" id="favoritesOnly"> Only from my favorite stores</label>
+            <p id="alertStatus" role="status">Alerts show under the bell on your home page.</p>
+          </div>
           <form action="/logout" method="POST" style="margin-top: 40px;">
             <button type="submit" class="logout-button" style="width: 100%;">Logout</button>
           </form>
@@ -452,6 +459,19 @@ router.get('/account', (req, res) => {
         </nav>
       </div>
       <script>
+        (() => {
+          if (document.getElementById('alertSettings').hidden) return;
+          const alerts = document.getElementById('dealAlerts');
+          const favorites = document.getElementById('favoritesOnly');
+          const status = document.getElementById('alertStatus');
+          const show = data => { alerts.checked = data.dealAlerts; favorites.checked = data.favoritesOnly; favorites.disabled = !data.dealAlerts; };
+          const send = (options) => fetch('/api/deal-alerts', options).then(r => r.json()).then(data => { if (!data.success) throw new Error(data.error); show(data); });
+          send().catch(() => { status.textContent = 'Could not load your alert settings.'; });
+          const save = () => send({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dealAlerts: alerts.checked, favoritesOnly: favorites.checked }) })
+            .then(() => { status.textContent = 'Saved'; }, () => { status.textContent = 'Not saved. Please try again.'; });
+          alerts.addEventListener('change', save);
+          favorites.addEventListener('change', save);
+        })();
         fetch('/api/profile-summary').then(r => r.json()).then(data => {
           if (!data.success || !data.user) return;
           const address = [data.user.street, data.user.city, data.user.zip].filter(Boolean).join(', ');

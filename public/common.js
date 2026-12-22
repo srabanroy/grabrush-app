@@ -150,6 +150,11 @@ const GR = (() => {
       <span class="save-tag">Save ${item.savePercent}%</span>`;
   }
 
+  // "Dine in: Today, 5:00 PM – 9:00 PM" or "Pickup: ..."
+  const windowHtml = item => (item.dineIn
+    ? `<span>Dine in: ${item.pickupEnd ? pickupWindow(item.pickupStart, item.pickupEnd) : 'set your hours'}</span>`
+    : `<span>Pickup: ${pickupWindow(item.pickupStart, item.pickupEnd)}</span>`);
+
   const metaHtml = item => [
     item.distance !== null && item.distance !== undefined ? `${item.distance.toFixed(1)} mi` : '',
     item.quantity <= 5 ? `${item.quantity} left` : ''
@@ -178,15 +183,17 @@ const GR = (() => {
   function productCard(item) {
     return `<article class="mystery-box-card">
       <img src="${image(item.image)}" alt="" class="restaurant-image" loading="lazy">
-      ${item.isPremium ? '<span class="premium-badge">★ Premium</span>' : ''}
+      ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)}</a>
       <div class="mystery-box-card-content">
         ${item.brand ? `<div class="item-brand">${esc(item.brand)}</div>` : ''}
         <div class="item-name">${esc(item.name)}${item.size ? ` <span class="item-size">${esc(item.size)}</span>` : ''}</div>
         <div class="item-description">${esc(item.description)}</div>
         ${item.freshUntil ? `<div class="fresh-until">Fresh until ${shortDate(item.freshUntil)}</div>` : ''}
-        <div class="pickup-info"><span>Pickup: ${pickupWindow(item.pickupStart, item.pickupEnd)}</span></div>
+        <div class="pickup-info">${windowHtml(item)}</div>
         <div class="price-section">${priceHtml(item)}</div>
+        ${item.servicePercent ? `<div class="item-size">Includes ${item.servicePercent}% service charge</div>` : ''}
+        ${item.offerEnds ? `<div class="fresh-until">Offer ends ${time(item.offerEnds)}</div>` : ''}
         <div class="card-meta">${metaHtml(item)}</div>
         ${buyButtons(item)}
       </div></article>`;
@@ -214,6 +221,6 @@ const GR = (() => {
     });
   }
 
-  return { esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
+  return { windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
     miles, radius, setRadius, nearby, sortItems, matches, priceHtml, boxCard, productCard, wireBuying };
 })();

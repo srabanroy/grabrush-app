@@ -26,7 +26,7 @@ Grabrush now supports both customer food discovery and vendor management of prod
  - Edit & delete existing products (inline updates)
  - Unified catalog endpoint with filter modes (all, premium, discounted, mystery)
  - Schedule time‑bound product discount offers (fixed price or percentage)
- - List scheduled offers with original vs discounted pricing metadata
+ - Offers published now or at midnight on a later date, with repeats, random discounts, editing and history
  - Account summary dashboard (aggregate stats: total orders, monthly earnings, pending orders)
 
 ### Technical / Platform
@@ -282,8 +282,8 @@ Base: `http://localhost:9000`
 | GET  | /vendor/dashboard/metrics | Dashboard metrics (today, ready, completed) |
 | GET  | /vendor/orders?limit=20 | Recent orders (LIMIT inlined & validated) |
 | PUT  | /vendor/orders/:id/status | Update order status (in_progress, ready, completed) |
-| POST | /vendor/scheduled-offers | Batch create scheduled product discount offers |
-| GET  | /vendor/scheduled-offers | List scheduled offers with product info |
+| GET, POST | /vendor/offers | List offers, or create them now or for a later date |
+| PUT, DELETE | /vendor/offers/:id | Edit an unsold offer, or unpublish it |
 | GET  | /vendor/account/summary | Vendor profile + aggregate stats |
 
 ### Product Create Request Body
@@ -321,63 +321,6 @@ Base: `http://localhost:9000`
 ```
 
 ### Example Metrics Response
-### Scheduled Offers Request Body
-Batch endpoint accepts an array of offers; each offer defines date/time window and a discount model:
-```json
-{
-  "offers": [
-    {
-      "product_id": 42,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "15:00",
-      "offer_end_time": "18:00",
-      "discount_enabled": true,
-      "discount_type": "fixed_price",
-      "new_price": 5.50,
-      "is_recurring": false
-    },
-    {
-      "product_id": 43,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "09:00",
-      "offer_end_time": "11:00",
-      "discount_enabled": true,
-      "discount_type": "percentage",
-      "discount_percentage": 20,
-      "is_recurring": true
-    }
-  ]
-}
-```
-Rules:
-* Provide `new_price` when `discount_type` = fixed_price.
-* Provide `discount_percentage` (0–100) when `discount_type` = percentage.
-* Empty or missing optional fields are normalized to `null` server-side to keep inserts stable.
-
-### Scheduled Offers List Response (Example)
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": 7,
-      "vendor_id": 3,
-      "product_id": 42,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "15:00:00",
-      "offer_end_time": "18:00:00",
-      "discount_enabled": 1,
-      "discount_type": "fixed_price",
-      "new_price": 5.50,
-      "discount_percentage": null,
-      "is_recurring": 0,
-      "product_name": "Chicken Wrap",
-      "original_price": 8.99
-    }
-  ]
-}
-```
-
 ### Account Summary Response (Example)
 ```json
 {
@@ -427,7 +370,8 @@ products(id, vendor_id FK, image_url, name, description, category, quantity, pri
 mystery_boxes(id, vendor_id FK, title, price, quantity, pickup_start_time, pickup_end_time, created_at, updated_at)
 mystery_box_items(id, mystery_box_id FK, product_id FK, quantity, created_at)
 orders(id, vendor_id FK, user_id FK, mystery_box_id FK NULL, product_id FK NULL, order_type ENUM('product','mystery_box'), price, description, pickup_start_time, pickup_end_time, status ENUM('in_progress','ready','completed'), created_at, updated_at)
-scheduled_offers(id, vendor_id FK, product_id FK, offer_date DATE, offer_start_time TIME, offer_end_time TIME, discount_enabled BOOL, discount_type ENUM('fixed_price','percentage'), new_price DECIMAL NULL, discount_percentage DECIMAL NULL, is_recurring BOOL, created_at, updated_at)
+offers(id, vendor_id FK, product_id FK, discount_percent, random_min/max, offer_date, slot_start, slot_end, publish_at, starts_at, ends_at, repeats, series_id, announced_at, cancelled_at)
+scheduled_offers: no longer used. Kept so old rows aren't lost.
 ```
 
 ## Development Tips
@@ -462,6 +406,14 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 | `EMAIL_TRANSPORT=log` | Writes emails to the log and sends nothing. Use it for local work. |
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
+
+## Offers and dine-in
+
+- An offer is on sale from `publish_at` until `ends_at`. That is worked out from the time on every request, so nothing has to
+  run at midnight. The once-a-minute upkeep only plans the next repeat and sends deal alerts. Slots use the store's time zone.
+- Dine-in items are sold for today's dine-in hours only, and the price includes the service charge.
+- A dine-in order not marked as served 30 minutes after its slot becomes `unfulfilled` and is partly refunded, at the vendor's
+  rate (10% or more, `vendors.dine_in_refund_percent`).
 
 ## Groceries
 

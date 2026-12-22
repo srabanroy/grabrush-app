@@ -1,7 +1,7 @@
 // What customers can buy: vendors' real mystery boxes and products, priced on the server.
 const { pool } = require('../database');
 const config = require('./config');
-const { dateOnly, daysUntil } = require('./dates');
+const { dateOnly, daysUntil, today, zonedTime } = require('./dates');
 
 const toCents = value => Math.round(Number(value) * 100);
 
@@ -10,11 +10,32 @@ function savePercent(originalCents, priceCents) {
   return Math.round((1 - priceCents / originalCents) * 100);
 }
 
-// A product's discount is a percentage off its price.
+// A percentage off the price. A live offer replaces the product's everyday discount.
 function productPriceCents(product) {
-  const percent = Math.min(Math.max(Number(product.discount) || 0, 0), 100);
+  const discount = product.offer_id ? product.offer_percent : product.discount;
+  const percent = Math.min(Math.max(Number(discount) || 0, 0), 100);
   return Math.round(toCents(product.price) * (1 - percent / 100));
 }
+
+const clockTime = value => (value ? String(value).slice(0, 5) : null);
+const isDineIn = product => !!product.dine_in_enabled && !!product.dine_in_start && !!product.dine_in_end;
+
+// When the item is picked up or eaten in. Dine-in uses today's hours unless an offer sets a narrower slot.
+function itemWindow(row) {
+  // Groceries are always picked up within 24 hours of ordering.
+  if (isGrocery(row)) return { start: null, end: null };
+  if (row.offer_id) return { start: row.offer_start, end: row.offer_end };
+  if (isDineIn(row)) {
+    const date = today(row.time_zone);
+    return { start: zonedTime(date, clockTime(row.dine_in_start), row.time_zone), end: zonedTime(date, clockTime(row.dine_in_end), row.time_zone) };
+  }
+  return { start: row.pickup_start_time, end: row.pickup_end_time };
+}
+
+const stillOpen = row => {
+  const { end } = itemWindow(row);
+  return !end || new Date(end) > new Date();
+};
 
 const isGrocery = product => product.category === 'grocery';
 
@@ -58,8 +79,13 @@ function toBox(row) {
 }
 
 function toProduct(row) {
-  const originalCents = toCents(row.price);
-  const priceCents = productPriceCents(row);
+  const servicePercent = isDineIn(row) ? Number(row.service_charge_percent) || 0 : 0;
+  const withService = cents => cents + Math.round(cents * servicePercent / 100);
+  const foodCents = productPriceCents(row);
+  const originalCents = withService(toCents(row.price));
+  // The price customers see includes the service charge, so nothing is added at checkout.
+  const priceCents = withService(foodCents);
+  const window = itemWindow(row);
   return {
     type: 'product',
     id: row.id,
@@ -72,14 +98,18 @@ function toProduct(row) {
     groceryType: row.grocery_type,
     freshUntil: isGrocery(row) ? dateOnly(row.expiry_date) : null,
     isPremium: !!row.is_premium,
-    today: !!row.enable_today,
+    today: !!row.enable_today || !!row.offer_id,
     price: priceCents / 100,
     originalPrice: originalCents / 100,
     savePercent: savePercent(originalCents, priceCents),
     quantity: row.quantity,
-    // Groceries are always picked up within 24 hours of ordering.
-    pickupStart: isGrocery(row) ? null : row.pickup_start_time,
-    pickupEnd: isGrocery(row) ? null : row.pickup_end_time,
+    pickupStart: window.start,
+    pickupEnd: window.end,
+    dineIn: isDineIn(row),
+    servicePercent,
+    serviceCharge: (priceCents - foodCents) / 100,
+    offerId: row.offer_id || null,
+    offerEnds: row.offer_id ? row.offer_end : null,
     ...vendorFields(row)
   };
 }
@@ -89,10 +119,15 @@ const BOX_SELECT = `SELECT mb.*, ${VENDOR_COLUMNS},
     (SELECT GROUP_CONCAT(p.name SEPARATOR '||') FROM mystery_box_items i JOIN products p ON p.id = i.product_id
      WHERE i.mystery_box_id = mb.id) AS contents
   FROM mystery_boxes mb JOIN vendors v ON v.id = mb.vendor_id`;
-const PRODUCT_SELECT = `SELECT p.*, ${VENDOR_COLUMNS} FROM products p JOIN vendors v ON v.id = p.vendor_id`;
+const PRODUCT_FROM = `FROM products p JOIN vendors v ON v.id = p.vendor_id
+  LEFT JOIN offers f ON f.id = (SELECT o.id FROM offers o WHERE o.product_id = p.id AND o.cancelled_at IS NULL
+    AND o.publish_at <= UTC_TIMESTAMP() AND o.ends_at > UTC_TIMESTAMP() ORDER BY o.publish_at DESC, o.id DESC LIMIT 1)`;
+const PRODUCT_SELECT = `SELECT p.*, ${VENDOR_COLUMNS}, f.id AS offer_id, f.discount_percent AS offer_percent,
+  f.starts_at AS offer_start, f.ends_at AS offer_end ${PRODUCT_FROM}`;
 const BOX_LIVE = `v.is_verified = TRUE AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
   AND mb.quantity > 0 AND mb.pickup_end_time > ?`;
-const PRODUCT_LIVE = `v.is_verified = TRUE AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery')
+const PRODUCT_LIVE = `v.is_verified = TRUE AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery'
+  OR p.dine_in_enabled = TRUE OR f.id IS NOT NULL)
   AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date > CURDATE())`;
 
 async function listBoxes({ vendorId } = {}) {
@@ -108,7 +143,7 @@ async function listProducts({ vendorId } = {}) {
   if (vendorId) params.push(vendorId);
   const [rows] = await pool.execute(
     `${PRODUCT_SELECT} WHERE ${PRODUCT_LIVE} ${vendorId ? 'AND v.id = ?' : ''} ORDER BY p.created_at DESC LIMIT 200`, params);
-  return rows.filter(row => freshEnough(row)).map(toProduct);
+  return rows.filter(row => freshEnough(row) && stillOpen(row)).map(toProduct);
 }
 
 async function listStores({ vendorId } = {}) {
@@ -142,9 +177,9 @@ async function loadItem(db, type, id, { lock = false } = {}) {
   if (!full.length) return null;
   const [live] = await db.execute(
     isBox ? `SELECT 1 FROM mystery_boxes mb JOIN vendors v ON v.id = mb.vendor_id WHERE mb.id = ? AND ${BOX_LIVE}`
-      : `SELECT 1 FROM products p JOIN vendors v ON v.id = p.vendor_id WHERE p.id = ? AND ${PRODUCT_LIVE}`,
+      : `SELECT 1 ${PRODUCT_FROM} WHERE p.id = ? AND ${PRODUCT_LIVE}`,
     [id, new Date()]);
-  return { ...(isBox ? toBox(full[0]) : toProduct(full[0])), available: live.length === 1 && (isBox || freshEnough(full[0])) };
+  return { ...(isBox ? toBox(full[0]) : toProduct(full[0])), available: live.length === 1 && (isBox || (freshEnough(full[0]) && stillOpen(full[0]))) };
 }
 
-module.exports = { isGrocery, freshEnough, listBoxes, listProducts, listStores, loadItem, toCents, productPriceCents, savePercent };
+module.exports = { isDineIn, clockTime, isGrocery, freshEnough, listBoxes, listProducts, listStores, loadItem, toCents, productPriceCents, savePercent };

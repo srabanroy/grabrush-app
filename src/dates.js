@@ -35,4 +35,26 @@ function daysUntil(date, timeZone, now) {
   return Math.round((new Date(`${dateOnly(date)}T00:00:00Z`) - new Date(`${today(timeZone, now)}T00:00:00Z`)) / DAY);
 }
 
-module.exports = { DEFAULT_TIME_ZONE, validTimeZone, today, dateOnly, isCalendarDate, daysUntil };
+// The moment a store's clock shows this date and time (HH:MM).
+function zonedTime(date, time, timeZone) {
+  const zone = validTimeZone(timeZone) || DEFAULT_TIME_ZONE;
+  const wanted = new Date(`${date}T${time}:00Z`).getTime();
+  const shown = moment => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+      timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+    }).formatToParts(new Date(moment)).map(p => [p.type, p.value]));
+    return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute);
+  };
+  // The second pass settles dates where the clocks change.
+  let moment = wanted - (shown(wanted) - wanted);
+  moment -= shown(moment) - wanted;
+  return new Date(moment);
+}
+
+function addDays(date, days) {
+  const next = new Date(`${date}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + days);
+  return dateOnly(next);
+}
+
+module.exports = { zonedTime, addDays, DEFAULT_TIME_ZONE, validTimeZone, today, dateOnly, isCalendarDate, daysUntil };

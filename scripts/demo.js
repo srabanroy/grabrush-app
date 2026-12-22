@@ -61,6 +61,10 @@ async function addSampleData(pool) {
   const grocer = await store('vend3@test.local', 'Green Basket', 'grocery', '400 E 6th St, Austin, TX');
   const loaf = await product(bakery, 'Sourdough loaf', 'deals', 9, 30, 0, 1);
   const ribeye = await product(kitchen, 'Ribeye dinner', 'premium-dine-in', 48, 40, 1, 0);
+  await pool.query("UPDATE products SET dine_in_enabled = TRUE, dine_in_start = '11:00', dine_in_end = '23:30', service_charge_percent = 18 WHERE id = ?", [ribeye]);
+  // The stores keep the clock of the computer the demo runs on.
+  await pool.query("UPDATE vendors SET closing_time = '23:45' WHERE id = ?", [kitchen]);
+  await pool.query('UPDATE vendors SET time_zone = ?', [Intl.DateTimeFormat().resolvedOptions().timeZone]);
   const grocery = async (name, brand, size, aisle, price, discount, days) => {
     const id = await product(grocer, name, 'grocery', price, discount, 0, 0);
     await pool.query('UPDATE products SET brand = ?, size = ?, grocery_type = ?, expiry_date = ? WHERE id = ?',

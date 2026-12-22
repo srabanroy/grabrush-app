@@ -13,7 +13,7 @@
         <div class="order-item-title">${esc(item.name)}</div>
         <div class="order-item-subtitle">${esc(item.vendorName)}${item.address ? `, ${esc(item.address)}` : ''}</div>
         ${item.freshUntil ? `<div class="item-pickup">Fresh until ${GR.shortDate(item.freshUntil)}</div>` : ''}
-        <div class="item-pickup">Pickup: ${GR.pickupWindow(item.pickupStart, item.pickupEnd)}${item.closingTime ? `<br>Store closes: ${GR.clock(item.closingTime)}` : ''}</div>
+        <div class="item-pickup">${item.dineIn ? `Valid for dine-in until ${GR.time(item.pickupEnd)}<br>` : ''}${GR.windowHtml(item)}${item.servicePercent ? `<br>Includes ${item.servicePercent}% service charge` : ''}${item.closingTime ? `<br>Store closes: ${GR.clock(item.closingTime)}` : ''}</div>
         ${item.problem ? `<div class="item-problem">${esc(item.problem)}</div>` : ''}
       </div>
       <div class="order-item-actions">
