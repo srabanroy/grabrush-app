@@ -1385,3 +1385,25 @@ body:has(.bottom-nav) { max-width: none; }
 .alert-settings label { display: flex; align-items: center; gap: 8px; padding: 6px 0; font-size: 14px; }
 .alert-settings p { margin: 6px 0 0; font-size: 13px; color: #595959; }
 .order-pill.unfulfilled { background: #fdecea; color: #8c1d18; }
+
+/* Rewards, help and payouts */
+.reward-balance { font-size: 32px; font-weight: 700; color: #1b5e20; }
+.orders-page h2 { font-size: 17px; margin: 0 0 8px; color: #222; }
+.inline-form { display: flex; gap: 8px; margin: 10px 0; }
+.inline-form input { flex: 1; min-width: 0; font-size: 15px; }
+.inline-form button, .orders-page .help-form button { width: auto; background: #2e7d32; border-radius: 8px; padding: 10px 18px; font-size: 15px; }
+.help-form { display: grid; gap: 12px; justify-items: start; }
+.help-form label { display: grid; gap: 5px; width: 100%; margin: 0; }
+.help-form select, .help-form textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 5px; font: inherit; font-weight: 400; }
+.help-link { display: flex; justify-content: space-between; gap: 12px; text-decoration: none; color: inherit; }
+.help-message { background: #f5f5f5; border-radius: 10px; padding: 10px 14px; margin: 0 10% 10px 0; font-size: 14px; }
+.help-message.staff { background: #e8f5e9; margin: 0 0 10px 10%; }
+.help-message p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.payout-row { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-bottom: 1px solid #eee; }
+.account-links { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0; }
+.account-links a { border: 1px solid #2e7d32; color: #2e7d32; border-radius: 8px; padding: 9px 16px; text-decoration: none; font-weight: 600; font-size: 14px; }
+.orders-page a:not(.help-link) { color: #1b5e20; }
+.orders-page > p { margin: 12px 0; }
+.payouts-page { padding: 18px 16px 90px; max-width: 720px; margin: 0 auto; }
+.payouts-page h1 { font-size: 22px; margin: 0 0 12px; text-align: left; }
+.payouts-page .my-order { background: #fff; }

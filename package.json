@@ -5,6 +5,7 @@
   "main": "app.js",
   "scripts": {
     "start": "node app.js",
+    "create-admin": "node scripts/create-admin.js",
     "demo": "node scripts/demo.js",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "dev": "nodemon app.js"

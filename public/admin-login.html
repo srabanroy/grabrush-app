@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GrabRush back office</title>
+  <link rel="stylesheet" href="/admin.css">
+</head>
+<body>
+  <main class="panel sign-in">
+    <h1 id="title">Back office sign-in</h1>
+    <form class="stack" id="form">
+      <label id="emailRow">Email<input name="email" type="email" autocomplete="username" required></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required></label>
+      <p class="problem" id="problem" role="alert"></p>
+      <button class="btn main">Sign in</button>
+    </form>
+  </main>
+  <script src="/common.js"></script>
+  <script>
+    const form = document.getElementById('form');
+    const invited = window.location.pathname.endsWith('/invite');
+    if (invited) {
+      document.getElementById('title').textContent = 'Choose your password';
+      document.getElementById('emailRow').remove();
+      form.password.autocomplete = 'new-password';
+      form.password.minLength = 10;
+      form.querySelector('button').textContent = 'Save password';
+    } else if (window.location.search === '?ready') document.getElementById('title').textContent = 'Password saved. Sign in';
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = form.querySelector('button');
+      button.disabled = true;
+      try {
+        const token = new URLSearchParams(window.location.search).get('token');
+        await GR.request(window.location.pathname, { method: 'POST', body: { ...Object.fromEntries(new FormData(form)), token } });
+        window.location.href = invited ? '/admin/login?ready' : '/admin';
+      } catch (error) {
+        document.getElementById('problem').textContent = error.message;
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

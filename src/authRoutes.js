@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const logger = require('./logger');
 const { executeQuery } = require('../database');
+const { recordSignup } = require('./referrals');
 const { createTransporter, buildVerificationLink } = require('./email');
 
 const router = express.Router();
@@ -27,7 +28,8 @@ router.post('/send-verification', async (req, res) => {
     await executeQuery('INSERT INTO users (email, verification_token, is_verified) VALUES (?, ?, FALSE) ON DUPLICATE KEY UPDATE verification_token = ?', [email, token, token]);
     await executeQuery('INSERT INTO vendors (email, verification_token, is_verified) VALUES (?, ?, FALSE) ON DUPLICATE KEY UPDATE verification_token = ?', [email, token, token]);
 
-  const verificationLink = buildVerificationLink(token, email);
+    if (req.session.referralCode) await executeQuery('UPDATE users SET referred_by_code = ? WHERE email = ?', [req.session.referralCode, email]);
+    const verificationLink = buildVerificationLink(token, email);
 
     const mailOptions = {
       from: process.env.EMAIL_USER || 'your-email@gmail.com',
@@ -164,6 +166,7 @@ router.post('/register', async (req, res) => {
     if (!tokenResult.success || tokenResult.data.length === 0) return res.status(400).send('Invalid or expired verification token');
 
     const userUpdate = await executeQuery(`UPDATE users SET name = ?, password = ?, street = ?, city = ?, zip = ?, phone = ?, is_verified = TRUE, verification_token = NULL WHERE email = ? AND verification_token = ?`, [name, hashedPassword, street || null, city || null, zip || null, phone || null, email, token]);
+    if (userUpdate.success && userUpdate.data.affectedRows) await recordSignup(tokenResult.data[0].id).catch(error => logger.error('Recording the referral failed', error));
     if (userUpdate.success) return res.redirect('/?success=Registration successful! Please login.');
     return res.redirect('/register?error=' + encodeURIComponent('Registration failed'));
   } catch (error) {
@@ -191,6 +194,8 @@ router.post('/login', async (req, res) => {
 
     const isValidPassword = await bcrypt.compare(password, user.password);
     if (!isValidPassword) return res.redirect('/?error=' + encodeURIComponent('Invalid email or password'));
+
+    if (user.suspended_at) return res.redirect('/?error=' + encodeURIComponent('This account is suspended. Email us if you think this is a mistake.'));
 
     req.session.userId = user.id; req.session.userEmail = user.email; req.session.userType = userType;
     req.session.userName = userType === 'vendor' ? user.business_name : user.name;

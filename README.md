@@ -422,6 +422,25 @@ A product in the `grocery` category needs a brand and an `expiry_date` at least 
 Groceries are picked up within 24 hours of ordering. Pickup reminders go out in the app and by email 3 hours and 1 hour
 before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to stores that haven't sent theirs yet.
 
+## Back office
+
+`/admin` is for the team only, with its own accounts. Create the first one with
+`ADMIN_PASSWORD='...' npm run create-admin -- you@example.com "Your Name"`, then invite the rest from the Team page.
+
+- Roles are in `src/staff.js`. Admins can do everything. Support sees the inbox and customer records. Every endpoint checks the
+  role, and every change goes to the activity log.
+- The `transactions` and `audit_log` tables refuse updates and deletes through database triggers. If the database user may not
+  create triggers, the app logs a warning when it starts.
+- Payouts: from 2 AM (`DEFAULT_TIME_ZONE`) each vendor's finished orders become one invoice and one Stripe transfer. A failed
+  transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
+- Deleting an account erases the person's details and keeps the orders and payments.
+- Referrals are off until an admin turns them on. Credit lowers what the customer pays, never what the vendor earns.
+
+| Setting | What it does |
+| --- | --- |
+| `COMMISSION_PERCENT` | GrabRush's share of vendor sales. Default `0`. An admin can set a different rate per vendor. |
+| `INBOUND_EMAIL_SECRET` | Turns on `POST /inbound/email`, for a mail service to deliver support email as JSON (`from`, `subject`, `text`, `messageId`) with the secret in `X-Inbound-Secret`. |
+
 ## Try it on your computer
 
 `npm run demo` starts the app at http://localhost:9000 with sample stores. Payments and email are faked,
@@ -429,7 +448,7 @@ so nothing is charged or sent. It needs a local MySQL and only uses a database n
 
 - Set `DEMO_DB_PORT`, `DEMO_DB_USER` and `DEMO_DB_PASSWORD` if yours is not root with no password on 3306.
 - `npm run demo -- --reset` starts again with fresh sample data. Pickup times are set when the data is added.
-- Customer `cust@test.local`, vendor `vend@test.local`, both with password `Pass1234`. These exist only in the demo.
+- Customer `cust@test.local`, vendor `vend@test.local`, back office `admin@test.local` and `support@test.local`, all with password `Pass1234`. These exist only in the demo.
 
 ## Tests
 

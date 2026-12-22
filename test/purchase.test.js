@@ -12,7 +12,8 @@ before(async () => { await h.startApp(); await h.resetData();
 after(() => h.stopApp());
 beforeEach(async () => {
   payments.setProvider(payments.createTestProvider());
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
+  await h.pool.query('TRUNCATE transactions');
+  for (const table of ['notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
   await h.pool.query("UPDATE users SET cart = '[]'");
   await h.pool.query('UPDATE vendors SET accepts_mystery_boxes = TRUE');
 });

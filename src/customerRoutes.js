@@ -4,6 +4,8 @@ const path = require('path');
 const logger = require('./logger');
 const listings = require('./listings');
 const orders = require('./orders');
+const referrals = require('./referrals');
+const { AdminError } = require('./staff');
 const { getProvider } = require('./payments');
 const { pool } = require('../database');
 const { listNotifications, markAllRead } = require('./notifications');
@@ -26,7 +28,7 @@ function api(handler) {
     try {
       res.json({ success: true, ...(await handler(req)) });
     } catch (error) {
-      if (error instanceof orders.OrderError) return res.status(error.status).json({ success: false, error: error.message });
+      if (error instanceof orders.OrderError || error instanceof AdminError) return res.status(error.status).json({ success: false, error: error.message });
       logger.error(`${req.method} ${req.path} failed`, error);
       res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
     }
@@ -144,6 +146,16 @@ router.put('/api/deal-alerts', api(async req => {
   await pool.execute('UPDATE users SET deal_alerts = ?, deal_alerts_favorites_only = ? WHERE id = ?', [dealAlerts, favoritesOnly, req.session.userId]);
   return alertSettings(req.session.userId);
 }));
+
+/* Credit, referrals and codes */
+page('/rewards', 'rewards.html');
+router.get('/api/rewards', api(req => referrals.customerRewards(req.session.userId)));
+router.post('/api/rewards/claim', api(req => referrals.claimPromo(req.session.userId, req.body.code)));
+
+router.get('/r/:code', (req, res) => {
+  if (/^[0-9a-f]{10}$/.test(req.params.code)) req.session.referralCode = req.params.code;
+  res.redirect('/verify-email');
+});
 
 // Mounted before the JSON body parser, because the signature covers the raw body.
 async function stripeWebhook(req, res) {

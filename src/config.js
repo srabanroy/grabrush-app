@@ -16,6 +16,8 @@ module.exports = {
   // Orders are pickup only, so there is no delivery fee unless one is configured.
   deliveryFeeCents: cents(process.env.DELIVERY_FEE, 0),
   platformFeeCents: cents(process.env.PLATFORM_FEE, 100),
+  // GrabRush's share of vendor sales, unless the vendor has its own rate.
+  commissionPercent: Math.min(Math.max(Number(process.env.COMMISSION_PERCENT) || 0, 0), 100),
   cancelHoursBeforePickup: 3,
   // Items without a pickup window must be collected within this many hours.
   defaultPickupHours: 24,

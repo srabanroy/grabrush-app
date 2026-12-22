@@ -16,7 +16,8 @@ before(async () => {
 });
 after(() => h.stopApp());
 beforeEach(async () => {
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'products']) await h.pool.query(`DELETE FROM ${table}`);
+  await h.pool.query('TRUNCATE transactions');
+  for (const table of ['notifications', 'orders', 'checkouts', 'products']) await h.pool.query(`DELETE FROM ${table}`);
   await h.pool.query("UPDATE users SET cart = '[]'");
 });
 

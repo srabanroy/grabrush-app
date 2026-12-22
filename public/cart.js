@@ -43,6 +43,7 @@
         <div class="order-items">${cart.map(itemRow).join('')}</div>
         <div class="cost-breakdown">
           ${fee('Subtotal', totals.subtotal)}${fee('Delivery fee', totals.deliveryFee)}${fee('Platform fee', totals.platformFee)}
+          ${totals.credit > 0 ? `<div class="cost-row"><span class="cost-label">Your credit</span><span class="cost-value">−${money(totals.credit)}</span></div>` : ''}
         </div>
         <div class="disclaimer">
           <div class="disclaimer-title">Allergies</div>

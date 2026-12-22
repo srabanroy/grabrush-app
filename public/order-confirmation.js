@@ -19,7 +19,7 @@
       <div class="order-status-card">
         <div class="order-status-left">
           <div class="order-status-icon" ${cancelled ? 'style="background:#9e9e9e"' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" aria-hidden="true">${cancelled ? '<path d="M6 6l12 12M18 6L6 18"/>' : '<polyline points="20 6 9 17 4 12"/>'}</svg></div>
-          <div><div class="order-status-text">${order.status === 'unfulfilled' ? `Not fulfilled. ${money(order.refundAmount)} refunded` : cancelled ? 'Cancelled' : order.status === 'completed' ? (order.dineIn ? 'Served' : 'Picked up') : order.status === 'ready' ? (order.dineIn ? 'Table ready' : 'Ready for pickup') : 'Order placed'}</div>
+          <div><div class="order-status-text">${order.status === 'unfulfilled' ? `Not fulfilled. ${money(order.refundAmount + order.refundCredit)} refunded` : cancelled ? 'Cancelled' : order.status === 'completed' ? (order.dineIn ? 'Served' : 'Picked up') : order.status === 'ready' ? (order.dineIn ? 'Table ready' : 'Ready for pickup') : 'Order placed'}</div>
           <div class="order-number">Order #${order.id}</div></div>
         </div>
       </div>
@@ -46,6 +46,7 @@
       <div class="order-details-section">
         <div class="order-details-title">Payment</div>
         ${fee('Subtotal', checkout.subtotal)}${fee('Delivery fee', checkout.deliveryFee)}${fee('Platform fee', checkout.platformFee)}
+        ${checkout.credit > 0 ? `<div class="detail-row"><span class="detail-label">Credit used</span><span class="detail-value">−${money(checkout.credit)}</span></div>` : ''}
         <div class="detail-row"><span class="detail-label">Total paid</span><span class="detail-value"><strong>${money(checkout.total)}</strong></span></div>
       </div>
       <div class="disclaimer-section">

@@ -420,6 +420,10 @@ router.get('/account', (req, res) => {
             <h3 style="margin:0 0 10px; font-size:16px; color:#333;">Orders</h3>
             <p style="margin:0;"><a href="/my-orders" style="color:#2e7d32; font-weight:600;">See my orders</a></p>
           </div>
+          <div style="background:#fff; border:1px solid #e0e0e0; border-radius:12px; padding:16px; margin-bottom:16px;">
+            <h3 style="margin:0 0 10px; font-size:16px; color:#333;">Rewards and help</h3>
+            <p style="margin:0;"><a href="/rewards" style="color:#2e7d32; font-weight:600;">See my credit</a> &nbsp; <a href="/support" style="color:#2e7d32; font-weight:600;">Get help</a></p>
+          </div>
           <div id="alertSettings" class="alert-settings" ${userType === 'customer' ? '' : 'hidden'}>
             <h3>Deal alerts</h3>
             <label><input type="checkbox" id="dealAlerts"> Tell me about new offers and mystery boxes</label>

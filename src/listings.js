@@ -124,9 +124,9 @@ const PRODUCT_FROM = `FROM products p JOIN vendors v ON v.id = p.vendor_id
     AND o.publish_at <= UTC_TIMESTAMP() AND o.ends_at > UTC_TIMESTAMP() ORDER BY o.publish_at DESC, o.id DESC LIMIT 1)`;
 const PRODUCT_SELECT = `SELECT p.*, ${VENDOR_COLUMNS}, f.id AS offer_id, f.discount_percent AS offer_percent,
   f.starts_at AS offer_start, f.ends_at AS offer_end ${PRODUCT_FROM}`;
-const BOX_LIVE = `v.is_verified = TRUE AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
+const BOX_LIVE = `v.is_verified = TRUE AND v.suspended_at IS NULL AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
   AND mb.quantity > 0 AND mb.pickup_end_time > ?`;
-const PRODUCT_LIVE = `v.is_verified = TRUE AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery'
+const PRODUCT_LIVE = `v.is_verified = TRUE AND v.suspended_at IS NULL AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery'
   OR p.dine_in_enabled = TRUE OR f.id IS NOT NULL)
   AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date > CURDATE())`;
 
@@ -154,7 +154,7 @@ async function listStores({ vendorId } = {}) {
        (SELECT COALESCE(SUM(mb.quantity), 0) FROM mystery_boxes mb
         WHERE mb.vendor_id = v.id AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
           AND mb.quantity > 0 AND mb.pickup_end_time > ?) AS boxes_left
-     FROM vendors v WHERE v.is_verified = TRUE AND v.business_name IS NOT NULL
+     FROM vendors v WHERE v.is_verified = TRUE AND v.suspended_at IS NULL AND v.business_name IS NOT NULL
      ${vendorId ? 'AND v.id = ?' : ''} ORDER BY v.business_name LIMIT 200`, params);
   return rows.map(row => {
     const v = vendorFields(row);

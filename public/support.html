@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GrabRush - Help</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <header class="app-header"><div class="header-top"><h1 class="page-title">Help</h1></div></header>
+    <main class="main-content orders-page" id="page"><p class="listing-empty">Loading…</p></main>
+  </div>
+  <script src="/common.js"></script>
+  <script>
+    const page = document.getElementById('page');
+    const { esc, request, toast } = GR;
+    const when = value => new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    const states = { open: 'Sent', waiting: 'Answered', closed: 'Closed' };
+    const openId = () => new URLSearchParams(window.location.search).get('id');
+
+    async function load() {
+      try {
+        if (openId()) {
+          const { thread } = await request(`/api/support/${encodeURIComponent(openId())}`);
+          page.innerHTML = `<p><a href="/support">All messages</a></p><section class="my-order"><h2>${esc(thread.subject)}</h2>
+            ${thread.messages.map(m => `<div class="help-message ${m.fromStaff ? 'staff' : ''}"><strong>${m.fromStaff ? esc(m.author) : 'You'}</strong> ${when(m.at)}<p>${esc(m.body)}</p></div>`).join('')}
+            <form class="help-form"><label>Reply<textarea name="body" rows="4" required maxlength="5000"></textarea></label><button>Send</button></form></section>`;
+          return;
+        }
+        const { threads, tags } = await request('/api/support');
+        page.innerHTML = `<p><a href="/account">Back to your account</a></p><section class="my-order"><h2>Send us a message</h2>
+          <form class="help-form"><label>About<select name="tag">${tags.map(t => `<option>${esc(t)}</option>`).join('')}</select></label>
+          <label>Subject<input name="subject" required maxlength="200"></label><label>Message<textarea name="body" rows="5" required maxlength="5000" placeholder="Add your order number if it's about an order"></textarea></label><button>Send</button></form></section>
+          ${threads.map(t => `<a class="my-order help-link" href="/support?id=${t.id}"><strong>${esc(t.subject)}</strong><span>${states[t.status]}, ${when(t.updatedAt)}</span></a>`).join('')}`;
+      } catch (error) { page.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`; }
+    }
+
+    page.addEventListener('submit', async e => {
+      e.preventDefault();
+      const button = e.target.querySelector('button');
+      button.disabled = true;
+      try {
+        const { threadId } = await request(openId() ? `/api/support/${encodeURIComponent(openId())}` : '/api/support', { method: 'POST', body: Object.fromEntries(new FormData(e.target)) });
+        if (threadId) { window.location.href = `/support?id=${threadId}`; return; }
+        await load();
+        toast('Sent');
+      } catch (error) { toast(error.message, true); button.disabled = false; }
+    });
+    load();
+  </script>
+</body>
+</html>

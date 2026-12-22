@@ -42,6 +42,8 @@ async function addSampleData(pool) {
     `INSERT INTO users (name, email, password, street, city, zip, is_verified)
      VALUES ('Casey Rivera', 'cust@test.local', ?, '100 Congress Ave', 'Austin, TX', '78701', TRUE)`, [hash]);
 
+  await pool.query("INSERT INTO staff (name, email, password, role, created_at) VALUES ('Demo Admin', 'admin@test.local', ?, 'admin', UTC_TIMESTAMP()), ('Demo Support', 'support@test.local', ?, 'support', UTC_TIMESTAMP())", [hash, hash]);
+
   // Stores have no map point, so they show up wherever the demo is opened.
   const store = async (email, name, type, address) => (await pool.query(
     `INSERT INTO vendors (business_name, email, password, location, business_contact, business_type, closing_time, is_verified)
@@ -75,6 +77,16 @@ async function addSampleData(pool) {
   await grocery('Granola', 'Oat & Co', '16 oz', 'Pantry', 7, 10, 40);
   await box(bakery, loaf, 'Bakery box', "A surprise mix of today's freshly baked goods.", 7.99, 20, 3, 24, 26);
   await box(kitchen, ribeye, 'Dinner for two', "A chef's selection of today's meals, enough for two people.", 15, 38, 6, 1, 2);
+
+  // Two days of finished orders and a question, so the back office has something to show.
+  const { placeOrder } = require('../src/orders');
+  const { openThread } = require('../src/support');
+  const [[customer]] = await pool.query("SELECT id, email, name FROM users WHERE email = 'cust@test.local'");
+  const [boxes] = await pool.query('SELECT id FROM mystery_boxes ORDER BY id');
+  await pool.query('UPDATE users SET cart = ? WHERE id = ?', [JSON.stringify(boxes.map(b => ({ type: 'mystery_box', id: b.id, quantity: 1 }))), customer.id]);
+  await placeOrder(customer.id, { acceptedLatePolicy: true });
+  await pool.query("UPDATE orders SET status = 'completed', pickup_start_time = UTC_TIMESTAMP() - INTERVAL 50 HOUR, pickup_end_time = UTC_TIMESTAMP() - INTERVAL 48 HOUR");
+  await openThread({ contactType: 'customer', contactId: customer.id, email: customer.email, author: customer.name, tag: 'Order', subject: 'Can I pick up a little early?', body: 'Is the bakery box ready before the pickup window opens?' });
 }
 
 (async () => {
@@ -87,7 +99,7 @@ async function addSampleData(pool) {
   await addSampleData(pool);
   await new Promise((resolve, reject) => app.listen(Number(port), '127.0.0.1', resolve).on('error', reject));
   setInterval(sweep, 60 * 1000);
-  console.log(`\nGrabRush demo: http://localhost:${port}\nCustomer: cust@test.local\nVendor:   vend@test.local\nPassword: ${PASSWORD}\n`);
+  console.log(`\nGrabRush demo: http://localhost:${port}\nCustomer: cust@test.local\nVendor:   vend@test.local\nBack office: http://localhost:${port}/admin with admin@test.local or support@test.local\nPassword: ${PASSWORD}\n`);
 })().catch(error => {
   console.error('The demo could not start:', error.message || error.code || error);
   process.exit(1);

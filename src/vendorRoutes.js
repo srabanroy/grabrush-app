@@ -7,6 +7,8 @@ const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
 const config = require('./config');
 const offers = require('./offers');
+const settlements = require('./settlements');
+const { AdminError } = require('./staff');
 const { isGrocery, freshEnough } = require('./listings');
 const { validTimeZone, isCalendarDate, dateOnly } = require('./dates');
 const { notify, listNotifications, markAllRead } = require('./notifications');
@@ -477,7 +479,7 @@ router.get('/orders', requireVendor, async (req, res) => {
     const rawLimit = parseInt(req.query.limit, 10);
     const safeLimit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 20;
     // Inline limit to avoid prepared statement issues with LIMIT ? on some MySQL versions
-    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
+    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
       COALESCE(o.item_name, CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END) AS item_title,
       CASE WHEN o.order_type = 'mystery_box' THEN (
         SELECT GROUP_CONCAT(DISTINCT prod.name SEPARATOR ', ')
@@ -535,7 +537,7 @@ function offerApi(handler, status = 200) {
     try {
       res.status(status).json({ success: true, ...(await handler(req)) });
     } catch (error) {
-      if (error instanceof offers.OfferError) return res.status(error.status).json({ success: false, error: error.message });
+      if (error instanceof offers.OfferError || error instanceof AdminError) return res.status(error.status).json({ success: false, error: error.message });
       logger.error(`${req.method} ${req.path} failed`, error);
       res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
     }
@@ -568,6 +570,14 @@ router.delete('/offers/:id', requireVendor, offerApi(async req => {
   return {};
 }));
 
+// Payouts and their invoices
+router.get('/payouts', requireVendor, (req, res) => sendVendorPage(res, 'vendor-payouts.html'));
+router.get('/settlements', requireVendor, offerApi(async req => ({ settlements: await settlements.listSettlements({ vendorId: req.session.userId }) })));
+router.get('/settlements/:id', requireVendor, offerApi(async req => {
+  const { events, error, attempts, ...invoice } = await settlements.getSettlement(Number(req.params.id), req.session.userId);
+  return { invoice };
+}));
+
 // Account summary (vendor info + stats)
 router.get('/account/summary', requireVendor, async (req, res) => {
   try {
@@ -576,7 +586,7 @@ router.get('/account/summary', requireVendor, async (req, res) => {
     if(!vendorInfo.success || vendorInfo.data.length === 0) return res.status(404).json({ success:false, error:'Vendor not found' });
     const [totalOrders, monthlyEarnings, pendingOrders] = await Promise.all([
       executeQuery(`SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER}`, [vendorId]),
-      executeQuery(`SELECT COALESCE(SUM(price - COALESCE(refund_amount, 0)),0) AS s FROM orders WHERE vendor_id = ? AND status IN ('in_progress','ready','completed','unfulfilled') AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())`, [vendorId]),
+      executeQuery(`SELECT COALESCE(SUM(price - COALESCE(refund_amount, 0) - refund_credit),0) AS s FROM orders WHERE vendor_id = ? AND status IN ('in_progress','ready','completed','unfulfilled') AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())`, [vendorId]),
       executeQuery("SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND status = 'in_progress'", [vendorId])
     ]);
     if(!totalOrders.success || !monthlyEarnings.success || !pendingOrders.success) return res.status(500).json({ success:false, error:'Failed to compute stats' });

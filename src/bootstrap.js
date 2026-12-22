@@ -1,5 +1,6 @@
 const { executeQuery } = require('../database');
 const logger = require('./logger');
+const { ensureAdminSchema } = require('./adminSchema');
 
 async function initDatabase() {
   logger.info('Initializing database schema...');
@@ -294,7 +295,8 @@ async function initDatabase() {
     read_at DATETIME NULL,
     INDEX (recipient_type, recipient_id, id)
   )`);
-  logger.info('Order, payment and notification tables ensured');
+  await ensureAdminSchema(ensureColumn);
+  logger.info('Order, payment, notification and back-office tables ensured');
 }
 
 module.exports = { initDatabase };

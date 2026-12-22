@@ -19,7 +19,8 @@ before(async () => {
 });
 after(() => h.stopApp());
 beforeEach(async () => {
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'offers', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
+  await h.pool.query('TRUNCATE transactions');
+  for (const table of ['notifications', 'orders', 'checkouts', 'offers', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
   await h.pool.query("UPDATE users SET cart = '[]', favorites = NULL, deal_alerts = FALSE, deal_alerts_favorites_only = TRUE");
   await h.pool.query('UPDATE vendors SET time_zone = ?, dine_in_refund_percent = 10', [ZONE]);
 });

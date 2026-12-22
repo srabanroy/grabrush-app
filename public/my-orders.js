@@ -7,7 +7,8 @@
   let cancelling = null;
 
   function refundText(order) {
-    if (order.refundStatus === 'refunded') return `Refund of ${money(order.refundAmount)} started. Banks usually take 5 to 10 business days.`;
+    const credit = order.refundCredit > 0 ? ` ${money(order.refundCredit)} is back in your credit.` : '';
+    if (order.refundStatus === 'refunded') return `${order.refundAmount > 0 ? `Refund of ${money(order.refundAmount)} started. Banks usually take 5 to 10 business days.` : ''}${credit}`;
     if (order.refundStatus === 'pending' || order.refundStatus === 'failed') return `Refund of ${money(order.refundAmount)} is being processed.`;
     return '';
   }
