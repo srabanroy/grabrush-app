@@ -49,7 +49,7 @@
           <option value="">Select a category</option>
           <option value="premium-dine-in">Premium Dine-in</option>
           <option value="grocery">Grocery</option>
-          <option value="deals">Deals</option>
+          <option value="deals">Everyday deals</option>
         </select>
       </label>
       <label>Quantity*
@@ -61,7 +61,6 @@
       <label>Discount (% off)
         <input type="number" name="discount" step="0.01" min="0" max="95" value="0" />
       </label>
-      <div class="hint" id="pricePreview" role="status"></div>
       <div class="row-2">
         <label>Pickup Starts
           <input type="datetime-local" name="pickup_start_time" />
@@ -85,6 +84,7 @@
       <label>Description
         <textarea name="description" placeholder="Describe the product"></textarea>
       </label>
+      <div data-listing-preview></div>
       <div class="actions">
         <button type="submit" class="btn">Create Product</button>
       </div>
@@ -93,6 +93,7 @@
   </div>
 
   <script src="/common.js"></script>
+  <script src="/product-form.js"></script>
   <script>
     const imageUrlInput = document.querySelector('input[name="image_url"]');
     const imageFileInput = document.getElementById('image_file');
@@ -123,13 +124,7 @@
     imageUrlInput.addEventListener('input', updatePreview);
     imageFileInput.addEventListener('change', updatePreview);
 
-    function showPrice(){
-      const price = Number(productForm.price.value), off = Number(productForm.discount.value) || 0;
-      document.getElementById('pricePreview').innerHTML = price > 0
-        ? (off > 0 ? `Customers see: <s>${GR.money(price)}</s> <strong>${GR.money(price*(1-off/100))}</strong>, Save ${Math.round(off)}%` : `Customers see: <strong>${GR.money(price)}</strong>`)
-        : '';
-    }
-    productForm.addEventListener('input', showPrice);
+    const extras = ProductForm.attach(productForm, () => imagePreview.getAttribute('src'));
 
     document.getElementById('productForm').addEventListener('submit', async (e)=>{
       e.preventDefault();
@@ -142,10 +137,11 @@
       }
       const payload=new FormData(e.target);
       ['pickup_start_time','pickup_end_time'].forEach(k => { if(payload.get(k)) payload.set(k, new Date(payload.get(k)).toISOString()); });
+      payload.set('time_zone', GR.timeZone());
       try {
         const res = await fetch('/vendor/products', { method:'POST', body: payload });
         const j=await res.json();
-        if(j.success){ status.style.color='green'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); showPrice(); }
+        if(j.success){ status.style.color='green'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); extras.refresh(); }
         else {
           const detailMessage = Array.isArray(j.details) && j.details.length ? j.details.map(detail => detail.message).join(' ') : '';
           status.style.color='red';

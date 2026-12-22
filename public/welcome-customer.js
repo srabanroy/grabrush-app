@@ -2,9 +2,12 @@
 (() => {
   const { esc, request, toast } = GR;
   const root = document.getElementById('homeSections');
-  const state = { stores: [], boxes: [], products: [], favorites: [], term: '', sort: 'distance', category: 'all', location: GR.savedLocation() };
+  const state = { stores: [], boxes: [], products: [], favorites: [], term: '', sort: 'distance', category: 'all', location: GR.savedLocation(),
+    shop: null, groceryType: '', groceryDistance: '', groceryDiscount: '', groceryFresh: '' };
 
-  const requested = new URLSearchParams(window.location.search).get('category');
+  const query = new URLSearchParams(window.location.search);
+  const requested = query.get('category');
+  state.shop = Number(query.get('shop')) || null;
   if (requested) state.category = requested;
 
   const isFavorite = store => state.favorites.some(f => f.name === store.name);
@@ -32,7 +35,41 @@
     return `<section class="deals-section"><div class="section-header"><h2>${title}</h2>${link}</div>${body}</section>`;
   }
 
+  const isGroceryItem = p => p.category === 'grocery';
+
+  // The shop cards and the aisle list come from what is on sale right now.
+  function drawGroceryFilters() {
+    const bar = document.getElementById('groceryFilters');
+    bar.hidden = state.category !== 'grocery';
+    document.querySelector('.search-input').placeholder = bar.hidden ? 'Search for food or restaurants' : 'Search groceries by name, brand or aisle';
+    if (bar.hidden) return;
+    const groceries = GR.nearby(state.products, state.location).filter(isGroceryItem);
+    const count = id => groceries.filter(p => p.vendorId === id).length;
+    const shops = GR.sortItems(GR.nearby(state.stores, state.location).filter(s => s.type === 'grocery' || count(s.id)), 'distance');
+    if (state.shop && !shops.some(s => s.id === state.shop)) {
+      const chosen = state.stores.find(s => s.id === state.shop);
+      if (chosen) shops.unshift({ ...chosen, distance: null });
+    }
+    document.getElementById('shopPicker').innerHTML = [{ id: null, name: 'All shops' }, ...shops].map(s => `<button type="button"
+      class="shop-chip" data-shop="${s.id || ''}" aria-pressed="${state.shop === s.id}"><strong>${esc(s.name)}</strong>
+      <span>${s.id ? `${count(s.id)} item${count(s.id) === 1 ? '' : 's'}${s.distance !== null ? `, ${s.distance.toFixed(1)} mi` : ''}` : `${groceries.length} items`}</span></button>`).join('');
+    const types = [...new Set(groceries.map(p => p.groceryType).filter(Boolean))].sort();
+    if (state.groceryType && !types.includes(state.groceryType)) types.push(state.groceryType);
+    const select = document.getElementById('groceryType');
+    if (document.activeElement !== select) {
+      select.innerHTML = `<option value="">All</option>${types.map(t => `<option>${esc(t)}</option>`).join('')}`;
+      select.value = state.groceryType;
+    }
+  }
+
+  const passesGroceryFilters = p => (!state.shop || p.vendorId === state.shop)
+    && (!state.groceryType || p.groceryType === state.groceryType)
+    && (!state.groceryDistance || (p.distance !== null && p.distance <= Number(state.groceryDistance)))
+    && (!state.groceryDiscount || p.savePercent >= Number(state.groceryDiscount))
+    && (!state.groceryFresh || (p.freshUntil && GR.daysLeft(p.freshUntil) >= Number(state.groceryFresh)));
+
   function render() {
+    drawGroceryFilters();
     const prepare = items => GR.sortItems(GR.nearby(items, state.location).filter(i => GR.matches(i, state.term)), state.sort);
     const allBoxes = prepare(state.boxes);
     const products = prepare(state.products);
@@ -47,7 +84,8 @@
       'mystery-box': () => section('Mystery box deals', allBoxes, GR.boxCard, { category: 'mystery-box', empty: none || 'No mystery boxes near you right now.' }),
       today: () => section('Dish of the day', products.filter(p => p.today && p.category !== 'grocery'), GR.productCard, { empty: none || 'No dishes on offer today.' }),
       'premium-dine-in': () => section('Premium', products.filter(p => p.isPremium || p.category === 'premium-dine-in'), GR.productCard, { category: 'premium-dine-in', empty: none || 'No premium dishes near you right now.' }),
-      grocery: () => section('Grocery deals', products.filter(p => p.category === 'grocery'), GR.productCard, { category: 'grocery', empty: none || 'No grocery deals near you right now.' }),
+      grocery: () => section('Grocery deals', products.filter(p => isGroceryItem(p) && (state.category !== 'grocery' || passesGroceryFilters(p))), GR.productCard,
+        { category: 'grocery', empty: none || (state.category === 'grocery' && state.products.some(isGroceryItem) ? 'No groceries match these filters.' : 'No grocery deals near you right now.') }),
       deals: () => section('All deals', products.filter(p => p.savePercent > 0), GR.productCard, { category: 'deals', empty: none || 'No discounted items near you right now.' })
     };
     root.innerHTML = state.category !== 'all' && all[state.category]
@@ -61,6 +99,7 @@
 
   function show(category) {
     state.category = category;
+    state.shop = null;
     window.history.replaceState(null, '', category === 'all' ? '/welcome' : `/welcome?category=${encodeURIComponent(category)}`);
     render();
     window.scrollTo({ top: 0 });
@@ -161,6 +200,16 @@
   input.addEventListener('input', () => { state.term = input.value; clear.classList.toggle('visible', !!input.value.trim()); render(); });
   clear.addEventListener('click', () => { input.value = ''; state.term = ''; clear.classList.remove('visible'); render(); });
   document.getElementById('sortSelect').addEventListener('change', e => { state.sort = e.target.value; render(); });
+
+  document.getElementById('shopPicker').addEventListener('click', e => {
+    const chip = e.target.closest('[data-shop]');
+    if (!chip) return;
+    state.shop = Number(chip.dataset.shop) || null;
+    window.history.replaceState(null, '', `/welcome?category=grocery${state.shop ? `&shop=${state.shop}` : ''}`);
+    render();
+  });
+  ['groceryType', 'groceryDistance', 'groceryDiscount', 'groceryFresh'].forEach(id =>
+    document.getElementById(id).addEventListener('change', e => { state[id] = e.target.value; e.target.blur(); render(); }));
 
   GR.wireBuying(root);
   GR.showLocation();

@@ -63,4 +63,13 @@ async function sendCancellation(email, order) {
     `<h2>Order #${order.id} is cancelled</h2><p>${order.quantity} x ${escapeHtml(order.name)} from ${escapeHtml(order.vendorName)}</p><p>${refund}</p>`);
 }
 
-module.exports = { createTransporter, buildVerificationLink, sendOrderConfirmation, sendCancellation };
+async function sendPickupReminder(email, order, timeLeft) {
+  if (!email) return;
+  const until = formatWindow(null, order.pickup_end_time, order.time_zone);
+  await send(email, `Pick up your GrabRush order within ${timeLeft}`, `
+    <h2>Order #${order.id}: ${order.quantity} x ${escapeHtml(order.item_name)}</h2>
+    <p>${escapeHtml(order.business_name)}<br>${escapeHtml(order.location)}<br>Pick up <strong>${escapeHtml(until)}</strong></p>
+    <p><strong>${escapeHtml(config.latePickupPolicy)}</strong></p>`);
+}
+
+module.exports = { createTransporter, buildVerificationLink, sendOrderConfirmation, sendCancellation, sendPickupReminder };

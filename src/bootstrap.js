@@ -180,6 +180,14 @@ async function initDatabase() {
   await ensureColumn('vendors','closing_time','closing_time TIME NULL');
   await ensureColumn('vendors','accepts_mystery_boxes','accepts_mystery_boxes BOOLEAN NOT NULL DEFAULT TRUE');
 
+  await ensureColumn('vendors','time_zone','time_zone VARCHAR(64) NULL');
+
+  // Groceries
+  await ensureColumn('products','brand','brand VARCHAR(100) NULL');
+  await ensureColumn('products','size','size VARCHAR(60) NULL');
+  await ensureColumn('products','grocery_type','grocery_type VARCHAR(60) NULL');
+  await ensureColumn('products','expiry_date','expiry_date DATE NULL');
+
   await ensureColumn('mystery_boxes','description','description VARCHAR(500) NULL');
   await ensureColumn('mystery_boxes','original_price','original_price DECIMAL(10,2) NULL');
   await ensureColumn('mystery_boxes','image_url','image_url VARCHAR(500) NULL');
@@ -214,6 +222,8 @@ async function initDatabase() {
   await ensureColumn('orders','cancelled_at','cancelled_at DATETIME NULL');
   await ensureColumn('orders','refund_status',"refund_status ENUM('none','pending','refunded','failed') NOT NULL DEFAULT 'none'");
   await ensureColumn('orders','refund_amount','refund_amount DECIMAL(10,2) NULL');
+  await ensureColumn('orders','reminded_at','reminded_at DATETIME NULL');
+  await ensureColumn('orders','last_call_at','last_call_at DATETIME NULL');
 
   // Money movements. Rows are only ever added.
   await executeQuery(`CREATE TABLE IF NOT EXISTS transactions (

@@ -226,7 +226,7 @@
             markers.clearLayers();
             GR.nearby(stores, here).filter(s => s.distance !== null).forEach(s => {
                 L.marker([s.lat, s.lng], { icon: pin(s.type === 'grocery' ? '#1565c0' : '#ef6c00') }).addTo(markers)
-                    .bindPopup(`<a href="/vendor-profile?id=${s.id}"><b>${GR.esc(s.name)}</b></a><br>${s.distance.toFixed(1)} miles away`);
+                    .bindPopup(`<a href="/vendor-profile?id=${s.id}"><b>${GR.esc(s.name)}</b></a><br>${s.distance.toFixed(1)} miles away${s.type === 'grocery' ? `<br><a href="/welcome?category=grocery&shop=${s.id}">See groceries here</a>` : ''}`);
             });
         }
 
@@ -241,6 +241,7 @@
                     <span class="store-type ${s.type}">${s.type === 'grocery' ? 'Grocery' : 'Restaurant'}</span>
                     <h4><a href="/vendor-profile?id=${s.id}">${GR.esc(s.name)}</a></h4>
                     <div class="store-distance">${s.distance === null ? GR.esc(s.address) : `${s.distance.toFixed(1)} miles away`}</div>
+                    ${s.type === 'grocery' ? `<a href="/welcome?category=grocery&shop=${s.id}">See groceries here</a>` : ''}
                 </div>`;
             }).join('') : '<p class="listing-empty">No stores within this distance. Try a wider radius.</p>';
         }

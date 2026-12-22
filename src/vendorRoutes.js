@@ -5,6 +5,9 @@ const multer = require('multer');
 const { body, validationResult } = require('express-validator');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
+const config = require('./config');
+const { isGrocery, freshEnough } = require('./listings');
+const { validTimeZone, isCalendarDate, dateOnly } = require('./dates');
 const { notify, listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
@@ -73,6 +76,33 @@ function pickupWindowError(start, end) {
   return null;
 }
 
+const groceryRules = [
+  body('brand').optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage('Brand is too long'),
+  body('size').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Size is too long'),
+  body('grocery_type').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Aisle is too long'),
+  body('expiry_date').optional({ checkFalsy: true }).custom(isCalendarDate).withMessage('Expiry date is not valid')
+];
+
+// Says what stops a grocery item from being listed, or null.
+function groceryError(product, timeZone) {
+  if (!isGrocery(product)) return null;
+  if (!product.brand) return 'Brand is required for groceries';
+  if (!product.expiry_date) return 'Expiry date is required for groceries';
+  if (!freshEnough(product, timeZone)) return `Groceries must have at least ${config.minGroceryExpiryDays} days left before they expire`;
+  return null;
+}
+
+// The browser tells us the store's time zone, which decides what "today" is there.
+async function storeTimeZone(vendorId, sent) {
+  const zone = validTimeZone(sent);
+  if (zone) {
+    await executeQuery('UPDATE vendors SET time_zone = ? WHERE id = ?', [zone, vendorId]);
+    return zone;
+  }
+  const result = await executeQuery('SELECT time_zone FROM vendors WHERE id = ?', [vendorId]);
+  return result.success && result.data.length ? result.data[0].time_zone : null;
+}
+
 // Orders a vendor should see: paid ones, including those the customer later cancelled.
 const VISIBLE_ORDER = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AND o.cancelled_at IS NULL)";
 const EARNING_ORDER = "status IN ('in_progress','ready','completed')";
@@ -112,7 +142,8 @@ router.post('/products',
     body('is_premium').optional().isBoolean(),
     body('enable_today').optional().isBoolean(),
     body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
-    body('pickup_end_time').optional({ checkFalsy: true }).isISO8601()
+    body('pickup_end_time').optional({ checkFalsy: true }).isISO8601(),
+    ...groceryRules
   ],
   async (req, res) => {
     try {
@@ -128,14 +159,18 @@ router.post('/products',
       }
 
       const { image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today } = req.body;
-      const windowError = pickupWindowError(pickup_start_time, pickup_end_time);
+      const grocery = isGrocery(req.body);
+      const { brand, size, grocery_type, expiry_date } = grocery ? req.body : {};
+      const windowError = pickupWindowError(pickup_start_time, pickup_end_time)
+        || groceryError(req.body, await storeTimeZone(vendorId, req.body.time_zone));
       if (windowError || (image_url && !isImageUrl(image_url))) {
         removeUploadedFile(req.file);
         return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
       }
       const resolvedImageUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || null);
-      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0];
+      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, expiry_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
+        brand || null, size || null, grocery_type || null, expiry_date || null];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
         removeUploadedFile(req.file);
@@ -161,7 +196,8 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
   body('is_premium').optional().isBoolean(),
   body('enable_today').optional().isBoolean(),
   body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
-  body('pickup_end_time').optional({ checkFalsy: true }).isISO8601()
+  body('pickup_end_time').optional({ checkFalsy: true }).isISO8601(),
+  ...groceryRules
 ], async (req, res) => {
   try {
     const vendorId = req.session.userId; const productId = req.params.id;
@@ -174,18 +210,21 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         details: errors.array().map(e => ({ field: e.path || e.param, message: e.msg }))
       });
     }
-    const verify = await executeQuery('SELECT id, image_url FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
+    const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) {
       removeUploadedFile(req.file);
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
-    const windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    let windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    if (!windowError && ['category', 'brand', 'expiry_date'].some(f => req.body[f] !== undefined)) {
+      windowError = groceryError({ ...existingProduct, ...req.body }, await storeTimeZone(vendorId, req.body.time_zone));
+    }
     if (windowError || (req.body.image_url && !isImageUrl(req.body.image_url))) {
       removeUploadedFile(req.file);
       return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
     }
-    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today'];
+    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','expiry_date'];
     const updates = []; const params = [];
     fields.forEach(f => {
       if(req.body[f] !== undefined) {
@@ -193,6 +232,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         if (f === 'is_premium' || f === 'enable_today') params.push(normalizeBoolean(req.body[f]) ? 1 : 0);
         else if (f === 'pickup_start_time' || f === 'pickup_end_time') params.push(toDate(req.body[f]));
         else if (f === 'discount') params.push(req.body[f] || 0);
+        else if (['brand','size','grocery_type','expiry_date'].includes(f)) params.push(req.body[f] || null);
         else params.push(req.body[f]);
       }
     });
@@ -256,11 +296,12 @@ router.get('/products', requireVendor, async (req, res) => {
 router.get('/catalog', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId; const filter = (req.query.filter || 'all').toLowerCase();
-    const productsResult = await executeQuery('SELECT id, image_url, name, description, price, discount, quantity, is_premium, enable_today, created_at FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
+    const productsResult = await executeQuery('SELECT id, image_url, name, description, category, brand, size, expiry_date, price, discount, quantity, is_premium, enable_today, created_at FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     const boxesResult = await executeQuery('SELECT id, title, description, image_url, price, original_price, quantity, is_active, pickup_start_time, pickup_end_time, created_at FROM mystery_boxes WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     if(!productsResult.success || !boxesResult.success) return res.status(500).json({ success:false, error:'Failed to load catalog' });
+    const timeZone = await storeTimeZone(vendorId);
     let items = [];
-    items.push(...productsResult.data.map(p => ({ id:p.id, image_url:p.image_url, name:p.name, description:p.description, price:p.price, discount:p.discount, quantity:p.quantity, is_premium: !!p.is_premium, enable_today: !!p.enable_today, type:'product', created_at:p.created_at })));
+    items.push(...productsResult.data.map(p => ({ id:p.id, image_url:p.image_url, name:p.name, description:p.description, price:p.price, discount:p.discount, quantity:p.quantity, is_premium: !!p.is_premium, enable_today: !!p.enable_today, brand:p.brand, size:p.size, fresh_until: isGrocery(p) ? dateOnly(p.expiry_date) : null, blocked: groceryError(p, timeZone), type:'product', created_at:p.created_at })));
     items.push(...boxesResult.data.map(b => ({ ...b, is_active: !!b.is_active, type:'mystery_box' })));
     if(filter === 'mystery') items = items.filter(i => i.type === 'mystery_box');
     else if(filter === 'premium') items = items.filter(i => i.type === 'product' && i.is_premium);

@@ -1,5 +1,7 @@
 // What customers can buy: vendors' real mystery boxes and products, priced on the server.
 const { pool } = require('../database');
+const config = require('./config');
+const { dateOnly, daysUntil } = require('./dates');
 
 const toCents = value => Math.round(Number(value) * 100);
 
@@ -12,6 +14,14 @@ function savePercent(originalCents, priceCents) {
 function productPriceCents(product) {
   const percent = Math.min(Math.max(Number(product.discount) || 0, 0), 100);
   return Math.round(toCents(product.price) * (1 - percent / 100));
+}
+
+const isGrocery = product => product.category === 'grocery';
+
+// Groceries need an expiry date at least a few days away, counted in the store's time zone.
+function freshEnough(product, timeZone = product.time_zone) {
+  return !isGrocery(product) ||
+    (!!product.expiry_date && daysUntil(product.expiry_date, timeZone) >= config.minGroceryExpiryDays);
 }
 
 function vendorFields(row) {
@@ -57,19 +67,24 @@ function toProduct(row) {
     description: row.description,
     image: row.image_url,
     category: row.category,
+    brand: row.brand,
+    size: row.size,
+    groceryType: row.grocery_type,
+    freshUntil: isGrocery(row) ? dateOnly(row.expiry_date) : null,
     isPremium: !!row.is_premium,
     today: !!row.enable_today,
     price: priceCents / 100,
     originalPrice: originalCents / 100,
     savePercent: savePercent(originalCents, priceCents),
     quantity: row.quantity,
-    pickupStart: row.pickup_start_time,
-    pickupEnd: row.pickup_end_time,
+    // Groceries are always picked up within 24 hours of ordering.
+    pickupStart: isGrocery(row) ? null : row.pickup_start_time,
+    pickupEnd: isGrocery(row) ? null : row.pickup_end_time,
     ...vendorFields(row)
   };
 }
 
-const VENDOR_COLUMNS = `v.business_name, v.business_type, v.logo_url, v.location, v.closing_time, v.lat, v.lng`;
+const VENDOR_COLUMNS = `v.business_name, v.business_type, v.logo_url, v.location, v.closing_time, v.lat, v.lng, v.time_zone`;
 const BOX_SELECT = `SELECT mb.*, ${VENDOR_COLUMNS},
     (SELECT GROUP_CONCAT(p.name SEPARATOR '||') FROM mystery_box_items i JOIN products p ON p.id = i.product_id
      WHERE i.mystery_box_id = mb.id) AS contents
@@ -77,7 +92,8 @@ const BOX_SELECT = `SELECT mb.*, ${VENDOR_COLUMNS},
 const PRODUCT_SELECT = `SELECT p.*, ${VENDOR_COLUMNS} FROM products p JOIN vendors v ON v.id = p.vendor_id`;
 const BOX_LIVE = `v.is_verified = TRUE AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
   AND mb.quantity > 0 AND mb.pickup_end_time > ?`;
-const PRODUCT_LIVE = `v.is_verified = TRUE AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ?)`;
+const PRODUCT_LIVE = `v.is_verified = TRUE AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery')
+  AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date > CURDATE())`;
 
 async function listBoxes({ vendorId } = {}) {
   const params = [new Date()];
@@ -92,7 +108,7 @@ async function listProducts({ vendorId } = {}) {
   if (vendorId) params.push(vendorId);
   const [rows] = await pool.execute(
     `${PRODUCT_SELECT} WHERE ${PRODUCT_LIVE} ${vendorId ? 'AND v.id = ?' : ''} ORDER BY p.created_at DESC LIMIT 200`, params);
-  return rows.map(toProduct);
+  return rows.filter(row => freshEnough(row)).map(toProduct);
 }
 
 async function listStores({ vendorId } = {}) {
@@ -128,7 +144,7 @@ async function loadItem(db, type, id, { lock = false } = {}) {
     isBox ? `SELECT 1 FROM mystery_boxes mb JOIN vendors v ON v.id = mb.vendor_id WHERE mb.id = ? AND ${BOX_LIVE}`
       : `SELECT 1 FROM products p JOIN vendors v ON v.id = p.vendor_id WHERE p.id = ? AND ${PRODUCT_LIVE}`,
     [id, new Date()]);
-  return { ...(isBox ? toBox(full[0]) : toProduct(full[0])), available: live.length === 1 };
+  return { ...(isBox ? toBox(full[0]) : toProduct(full[0])), available: live.length === 1 && (isBox || freshEnough(full[0])) };
 }
 
-module.exports = { listBoxes, listProducts, listStores, loadItem, toCents, productPriceCents, savePercent };
+module.exports = { isGrocery, freshEnough, listBoxes, listProducts, listStores, loadItem, toCents, productPriceCents, savePercent };

@@ -78,7 +78,7 @@
             <option value="">Select a category</option>
             <option value="premium-dine-in">Premium Dine-in</option>
             <option value="grocery">Grocery</option>
-            <option value="deals">Deals</option>
+            <option value="deals">Everyday deals</option>
           </select>
         </div>
       </div>
@@ -108,6 +108,7 @@
           <input type="datetime-local" id="pickup_end_time" name="pickup_end_time" />
         </div>
       </div>
+      <div data-listing-preview></div>
       <div class="actions">
         <button type="submit">Save Changes</button>
         <button type="button" class="cancel" id="cancelBtn">Cancel</button>
@@ -121,6 +122,8 @@
     <a href="/vendor/products-page" class="nav-item active" data-nav="products"><span>Products</span></a>
     <a href="/vendor/account" class="nav-item" data-nav="account"><span>Account</span></a>
   </nav>
+<script src="/common.js"></script>
+<script src="/product-form.js"></script>
 <script>
   function getParam(key){ const u=new URL(window.location.href); return u.searchParams.get(key); }
   async function fetchJSON(url,opt={}){ const headers = { ...(opt.headers || {}) }; if(!(opt.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type']='application/json'; const r= await fetch(url,{ ...opt, headers }); const data = await r.json(); if(!r.ok) throw new Error(data.error || ('HTTP '+r.status)); return data; }
@@ -157,17 +160,20 @@
 
   // A UTC time as the value a datetime-local field expects.
   function toLocalInput(value){ if(!value) return ''; const d=new Date(value); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
-  const field = id => document.getElementById(id);
+  const field = name => document.getElementById(name) || document.getElementById('editForm').elements[name];
 
-  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No current image.'); } catch(e){ document.getElementById('status').textContent=e.message; }
+  const extras = ProductForm.attach(document.getElementById('editForm'), () => newImagePreview.getAttribute('src') || currentImagePreview.getAttribute('src'));
+
+  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No current image.'); extras.fill(prod); } catch(e){ document.getElementById('status').textContent=e.message; }
   }
   async function save(e){
     e.preventDefault();
     const payload = new FormData();
-    ['name','description','category','price','is_premium','enable_today'].forEach(k => payload.append(k, field(k).value));
+    ['name','description','category','price','is_premium','enable_today','brand','size','grocery_type','expiry_date'].forEach(k => payload.append(k, field(k).value));
     payload.append('discount', field('discount').value || '0');
     payload.append('quantity', field('quantity').value || '0');
     ['pickup_start_time','pickup_end_time'].forEach(k => payload.append(k, field(k).value ? new Date(field(k).value).toISOString() : ''));
+    payload.append('time_zone', GR.timeZone());
     const imageUrl = imageUrlInput.value.trim();
     if(imageUrl) payload.append('image_url', imageUrl);
     const file = imageFileInput.files && imageFileInput.files[0];

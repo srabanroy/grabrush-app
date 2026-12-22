@@ -463,6 +463,13 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
 
+## Groceries
+
+A product in the `grocery` category needs a brand and an `expiry_date` at least 3 days away (`minGroceryExpiryDays` in
+`src/config.js`), counted in the store's own time zone. It is hidden and can't be bought once it gets closer than that.
+Groceries are picked up within 24 hours of ordering. Pickup reminders go out in the app and by email 3 hours and 1 hour
+before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to stores that haven't sent theirs yet.
+
 ## Try it on your computer
 
 `npm run demo` starts the app at http://localhost:9000 with sample stores. Payments and email are faked,

@@ -123,7 +123,21 @@ router.get('/welcome', (req, res) => {
           <option value="savings">Biggest savings</option>
           <option value="price">Lowest price</option>
           <option value="name">Name (A–Z)</option>
+          <option value="expiry">Expiring soonest</option>
         </select>
+      </div>
+      <div id="groceryFilters" hidden>
+        <div id="shopPicker" class="shop-picker" role="group" aria-label="Choose a shop"></div>
+        <div class="listing-filters">
+          <label>Aisle <select id="groceryType" class="sort-select"><option value="">All</option></select></label>
+          <label>Distance <select id="groceryDistance" class="sort-select">
+            <option value="">Any</option><option value="1">Within 1 mi</option><option value="3">Within 3 mi</option><option value="5">Within 5 mi</option><option value="10">Within 10 mi</option></select></label>
+          <label>Discount <select id="groceryDiscount" class="sort-select">
+            <option value="">Any</option><option value="10">10% or more</option><option value="25">25% or more</option><option value="50">50% or more</option></select></label>
+          <label>Fresh for <select id="groceryFresh" class="sort-select">
+            <option value="">3+ days</option><option value="5">5+ days</option><option value="7">7+ days</option><option value="14">14+ days</option></select></label>
+          <a href="/location" class="see-all-link">Pick a shop on the map</a>
+        </div>
       </div>
       <div id="homeSections"><p class="listing-empty">Loading deals…</p></div>
     </main>

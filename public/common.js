@@ -16,10 +16,17 @@ const GR = (() => {
 
   function pickupWindow(start, end) {
     if (!end) return 'Within 24 hours of ordering';
-    if (!start) return `Before ${time(end)}, ${day(end).toLowerCase() === 'today' ? 'today' : day(end)}`;
+    if (!start) return `Before ${time(end)} ${['Today', 'Tomorrow'].includes(day(end)) ? day(end).toLowerCase() : `on ${day(end)}`}`;
     const sameDay = new Date(start).toDateString() === new Date(end).toDateString();
     return sameDay ? `${day(start)}, ${time(start)} – ${time(end)}` : `${day(start)} ${time(start)} – ${day(end)} ${time(end)}`;
   }
+
+  // A calendar date (YYYY-MM-DD) with no time attached, such as an expiry date.
+  const calendarDate = value => { const [y, m, d] = value.split('-').map(Number); return new Date(y, m - 1, d); };
+  const shortDate = value => calendarDate(value).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  function daysLeft(value) { const now = new Date(); now.setHours(0, 0, 0, 0); return Math.round((calendarDate(value) - now) / 86400000); }
+
+  const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || '';
 
   // "22:00" to "10:00 PM"
   function clock(hhmm) {
@@ -125,6 +132,7 @@ const GR = (() => {
       savings: (a, b) => b.savePercent - a.savePercent,
       price: (a, b) => a.price - b.price,
       name: (a, b) => a.name.localeCompare(b.name),
+      expiry: (a, b) => (a.freshUntil || '9999').localeCompare(b.freshUntil || '9999'),
       ending: (a, b) => new Date(a.pickupEnd) - new Date(b.pickupEnd)
     };
     return items.slice().sort(by[mode] || by.distance);
@@ -132,7 +140,7 @@ const GR = (() => {
 
   const matches = (item, term) => {
     const t = term.trim().toLowerCase();
-    return !t || [item.name, item.vendorName, item.description, item.category].some(v => v && v.toLowerCase().includes(t));
+    return !t || [item.name, item.vendorName, item.description, item.category, item.brand, item.groceryType].some(v => v && v.toLowerCase().includes(t));
   };
 
   function priceHtml(item) {
@@ -173,8 +181,10 @@ const GR = (() => {
       ${item.isPremium ? '<span class="premium-badge">★ Premium</span>' : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)}</a>
       <div class="mystery-box-card-content">
-        <div class="item-name">${esc(item.name)}</div>
+        ${item.brand ? `<div class="item-brand">${esc(item.brand)}</div>` : ''}
+        <div class="item-name">${esc(item.name)}${item.size ? ` <span class="item-size">${esc(item.size)}</span>` : ''}</div>
         <div class="item-description">${esc(item.description)}</div>
+        ${item.freshUntil ? `<div class="fresh-until">Fresh until ${shortDate(item.freshUntil)}</div>` : ''}
         <div class="pickup-info"><span>Pickup: ${pickupWindow(item.pickupStart, item.pickupEnd)}</span></div>
         <div class="price-section">${priceHtml(item)}</div>
         <div class="card-meta">${metaHtml(item)}</div>
@@ -204,6 +214,6 @@ const GR = (() => {
     });
   }
 
-  return { esc, money, image, time, day, pickupWindow, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
+  return { esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
     miles, radius, setRadius, nearby, sortItems, matches, priceHtml, boxCard, productCard, wireBuying };
 })();

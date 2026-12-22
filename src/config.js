@@ -19,6 +19,11 @@ module.exports = {
   cancelHoursBeforePickup: 3,
   // Items without a pickup window must be collected within this many hours.
   defaultPickupHours: 24,
+  // Groceries closer to their expiry date than this can't be listed or bought.
+  minGroceryExpiryDays: 3,
+  // Reminders before the pickup deadline, and the last call.
+  pickupReminderHours: 3,
+  pickupLastCallHours: 1,
   lowStockThreshold: 2,
   // How long stock stays reserved for an unpaid checkout. Stripe's minimum is 30 minutes.
   checkoutHoldMinutes: 31,

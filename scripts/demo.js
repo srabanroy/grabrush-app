@@ -61,7 +61,14 @@ async function addSampleData(pool) {
   const grocer = await store('vend3@test.local', 'Green Basket', 'grocery', '400 E 6th St, Austin, TX');
   const loaf = await product(bakery, 'Sourdough loaf', 'deals', 9, 30, 0, 1);
   const ribeye = await product(kitchen, 'Ribeye dinner', 'premium-dine-in', 48, 40, 1, 0);
-  await product(grocer, 'Fruit basket', 'grocery', 14, 25, 0, 0);
+  const grocery = async (name, brand, size, aisle, price, discount, days) => {
+    const id = await product(grocer, name, 'grocery', price, discount, 0, 0);
+    await pool.query('UPDATE products SET brand = ?, size = ?, grocery_type = ?, expiry_date = ? WHERE id = ?',
+      [brand, size, aisle, inHours(days * 24).toISOString().slice(0, 10), id]);
+  };
+  await grocery('Fruit basket', 'Green Basket', '3 lb', 'Produce', 14, 25, 5);
+  await grocery('Whole milk', 'Hill Farm', '1 gal', 'Dairy & eggs', 5, 50, 6);
+  await grocery('Granola', 'Oat & Co', '16 oz', 'Pantry', 7, 10, 40);
   await box(bakery, loaf, 'Bakery box', "A surprise mix of today's freshly baked goods.", 7.99, 20, 3, 24, 26);
   await box(kitchen, ribeye, 'Dinner for two', "A chef's selection of today's meals, enough for two people.", 15, 38, 6, 1, 2);
 }

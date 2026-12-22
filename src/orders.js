@@ -5,7 +5,8 @@ const config = require('./config');
 const { getProvider } = require('./payments');
 const { loadItem, toCents } = require('./listings');
 const { notify } = require('./notifications');
-const { sendOrderConfirmation, sendCancellation } = require('./email');
+const { sendOrderConfirmation, sendCancellation, sendPickupReminder } = require('./email');
+const { validTimeZone } = require('./dates');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -96,13 +97,6 @@ async function setCartItem(userId, { type, id, quantity, add = false }) {
 }
 
 /* ---------- Checkout ---------- */
-
-function validTimeZone(value) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return typeof value === 'string' ? value.slice(0, 64) : null;
-  } catch { return null; }
-}
 
 const stockTable = type => (type === 'mystery_box' ? 'mystery_boxes' : 'products');
 
@@ -456,6 +450,38 @@ async function refundCheckout(checkoutId) {
 
 /* ---------- Background upkeep ---------- */
 
+// Reminds customers once when pickup opens (or a few hours before a deadline), and once before it closes.
+async function sendPickupReminders(now = new Date()) {
+  const stages = [
+    { column: 'reminded_at', due: 'COALESCE(o.pickup_start_time, o.pickup_end_time - INTERVAL ? HOUR)', hours: config.pickupReminderHours },
+    { column: 'last_call_at', due: 'o.pickup_end_time - INTERVAL ? HOUR', hours: config.pickupLastCallHours }
+  ];
+  for (const { column, due, hours } of stages) {
+    // Someone who ordered after the reminder was due has just seen the pickup time, so skip it.
+    const [rows] = await pool.execute(
+      `SELECT o.*, v.business_name, v.location, u.email, c.time_zone FROM orders o
+       JOIN vendors v ON v.id = o.vendor_id JOIN users u ON u.id = o.user_id JOIN checkouts c ON c.id = o.checkout_id
+       WHERE o.status IN ('in_progress','ready') AND o.${column} IS NULL AND o.pickup_end_time > ?
+         AND ${due} <= ? AND ${due} > c.created_at LIMIT 100`, [now, hours, now, hours]);
+    for (const row of rows) {
+      const [claimed] = await pool.execute(`UPDATE orders SET ${column} = ? WHERE id = ? AND ${column} IS NULL`, [now, row.id]);
+      if (!claimed.affectedRows) continue;
+      const minutes = Math.ceil((new Date(row.pickup_end_time) - now) / 60000);
+      const left = minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+      try {
+        await notify('customer', row.user_id, {
+          title: `Pick up order #${row.id} within ${left}`,
+          body: `${row.item_name} from ${row.business_name}. ${config.latePickupPolicy}`.slice(0, 500),
+          link: `/order-confirmation?checkout=${row.checkout_id}`
+        });
+        await sendPickupReminder(row.email, row, left);
+      } catch (error) {
+        logger.error(`Pickup reminder for order ${row.id} failed`, error);
+      }
+    }
+  }
+}
+
 let sweeping = false;
 async function sweep() {
   if (sweeping) return;
@@ -471,6 +497,7 @@ async function sweep() {
       `SELECT id FROM orders WHERE refund_status = 'failed'
        OR (refund_status = 'pending' AND cancelled_at < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
     for (const order of refunds) await refundOrder(order.id);
+    await sendPickupReminders();
   } catch (error) {
     logger.error('Order upkeep failed', error);
   } finally {
@@ -480,5 +507,5 @@ async function sweep() {
 
 module.exports = {
   OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
-  confirmReturn, listOrders, getCheckout, cancelOrder, sweep
+  confirmReturn, listOrders, getCheckout, cancelOrder, sendPickupReminders, sweep
 };
