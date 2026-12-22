@@ -10,11 +10,16 @@ const dbConfig = {
   port: process.env.DB_PORT || 3306,
   waitForConnections: true,
   connectionLimit: 10,
-  queueLimit: 0
+  queueLimit: 0,
+  // Dates are stored and read as UTC. Browsers show them in the customer's own time zone.
+  timezone: 'Z'
 };
 
 // Create connection pool for better performance
 const pool = mysql.createPool(dbConfig);
+pool.on('connection', connection => {
+  connection.query("SET time_zone = '+00:00'");
+});
 
 // Get a promise-based connection
 const promisePool = pool.promise();

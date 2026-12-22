@@ -15,6 +15,12 @@
  .info-item { background:#fafafa; padding:12px 14px; border-radius:10px; font-size:12px; }
  .info-item label { display:block; font-size:10px; text-transform:uppercase; letter-spacing:0.5px; color:#777; margin-bottom:4px; font-weight:600; }
  .info-item span { font-size:13px; font-weight:600; color:#333; }
+ .store-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:12px 0; }
+ .store-fields label { font-size:13px; font-weight:600; color:#333; display:flex; flex-direction:column; gap:6px; }
+ .store-fields input, .store-fields select { padding:10px 12px; border:1px solid #bbb; border-radius:8px; font:inherit; font-weight:400; width:100%; }
+ .map-status { font-size:13px; color:#595959; margin-bottom:10px; }
+ #storeForm button { background:#2e7d32; color:#fff; border:none; border-radius:8px; padding:11px 16px; font-weight:600; cursor:pointer; margin:0 8px 8px 0; }
+ #storeForm button.plain { background:#eee; color:#222; }
  .stats { display:flex; gap:14px; flex-wrap:wrap; }
  .stat-card { flex:1 1 180px; background:#fff; padding:18px 20px; border-radius:14px; box-shadow:0 2px 6px rgba(0,0,0,0.06); }
  .stat-card label { display:block; font-size:11px; color:#666; margin-bottom:6px; font-weight:600; }
@@ -42,6 +48,21 @@
         <div class="info-item"><label>Address</label><span id="address">-</span></div>
       </div>
     </div>
+    <form class="vendor-card" id="storeForm">
+      <h2>What customers see</h2>
+      <div class="store-fields">
+        <label>Pickup address<input name="location" maxlength="200" required></label>
+        <label>Phone<input name="business_contact" type="tel" maxlength="20" required></label>
+        <label>Type of business<select name="business_type"><option value="restaurant">Restaurant</option><option value="grocery">Grocery store</option></select></label>
+        <label>Closing time<input name="closing_time" type="time"></label>
+        <label>Logo URL<input name="logo_url" type="url" placeholder="https://..."></label>
+      </div>
+      <input type="hidden" name="lat"><input type="hidden" name="lng">
+      <p id="mapStatus" class="map-status"></p>
+      <button type="button" class="plain" id="useLocation">Use my current location for the store</button>
+      <button type="submit">Save</button>
+      <p id="storeStatus" role="status"></p>
+    </form>
     <div class="stats">
       <div class="stat-card"><label>Total Orders</label><div class="value total" id="statTotal">0</div></div>
       <div class="stat-card"><label>Earnings This Month</label><div class="value earn" id="statEarnings">$0.00</div></div>
@@ -54,11 +75,31 @@
     <a href="/vendor/products-page" class="nav-item" data-nav="products"><span>Products</span></a>
     <a href="/vendor/account" class="nav-item active" data-nav="account"><span>Account</span></a>
   </nav>
+<script src="/common.js"></script>
 <script>
  async function fetchJSON(u,o={}){ const r= await fetch(u,o); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
  async function load(){
-   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; } catch(e){ alert(e.message); }
+   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ alert(e.message); }
  }
+ const storeForm = document.getElementById('storeForm');
+ function showPoint(){ document.getElementById('mapStatus').textContent = storeForm.lat.value ? 'Map location saved. Customers see how far away you are.' : 'No map location yet, so customers can\'t see how far away you are. Press the button below while you are at the store.'; }
+ function fillStore(vendor){
+   ['location','business_contact','business_type','logo_url','lat','lng'].forEach(k => { storeForm[k].value = vendor[k] ?? ''; });
+   storeForm.closing_time.value = (vendor.closing_time || '').slice(0,5);
+   showPoint();
+ }
+ document.getElementById('useLocation').addEventListener('click', () => {
+   navigator.geolocation.getCurrentPosition(p => {
+     storeForm.lat.value = p.coords.latitude.toFixed(6); storeForm.lng.value = p.coords.longitude.toFixed(6);
+     document.getElementById('mapStatus').textContent = 'Location found. Press Save to keep it.';
+   }, () => { document.getElementById('mapStatus').textContent = 'Your browser did not share its location. Allow location access and try again.'; });
+ });
+ storeForm.addEventListener('submit', async e => {
+   e.preventDefault();
+   const status = document.getElementById('storeStatus');
+   try { await GR.request('/vendor/account', { method:'PUT', body: Object.fromEntries(new FormData(storeForm)) }); await load(); status.textContent = 'Saved'; }
+   catch(error){ status.textContent = error.message; }
+ });
  document.getElementById('refreshBtn').addEventListener('click', load);
  load();
 </script>

@@ -171,6 +171,79 @@ async function initDatabase() {
     FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE CASCADE
   )`);
   logger.info('Scheduled offers table ensured');
+
+  // Vendor details customers see
+  await ensureColumn('vendors','business_type',"business_type ENUM('restaurant','grocery') NOT NULL DEFAULT 'restaurant'");
+  await ensureColumn('vendors','logo_url','logo_url VARCHAR(500) NULL');
+  await ensureColumn('vendors','lat','lat DECIMAL(9,6) NULL');
+  await ensureColumn('vendors','lng','lng DECIMAL(9,6) NULL');
+  await ensureColumn('vendors','closing_time','closing_time TIME NULL');
+  await ensureColumn('vendors','accepts_mystery_boxes','accepts_mystery_boxes BOOLEAN NOT NULL DEFAULT TRUE');
+
+  await ensureColumn('mystery_boxes','description','description VARCHAR(500) NULL');
+  await ensureColumn('mystery_boxes','original_price','original_price DECIMAL(10,2) NULL');
+  await ensureColumn('mystery_boxes','image_url','image_url VARCHAR(500) NULL');
+  await ensureColumn('mystery_boxes','is_active','is_active BOOLEAN NOT NULL DEFAULT TRUE');
+
+  // One checkout is one payment. It holds one order per item, each with its own pickup window.
+  await executeQuery(`CREATE TABLE IF NOT EXISTS checkouts (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NULL,
+    status ENUM('pending','paid','expired') NOT NULL DEFAULT 'pending',
+    subtotal DECIMAL(10,2) NOT NULL,
+    delivery_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
+    platform_fee DECIMAL(10,2) NOT NULL DEFAULT 0,
+    total DECIMAL(10,2) NOT NULL,
+    provider VARCHAR(20) NOT NULL,
+    provider_ref VARCHAR(255) NULL,
+    payment_ref VARCHAR(255) NULL,
+    time_zone VARCHAR(64) NULL,
+    late_policy_accepted_at DATETIME NOT NULL,
+    created_at DATETIME NOT NULL,
+    paid_at DATETIME NULL,
+    INDEX (status, created_at),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+  )`);
+
+  await executeQuery(`ALTER TABLE orders MODIFY COLUMN status
+    ENUM('in_progress','ready','completed','pending_payment','cancelled') DEFAULT 'in_progress'`);
+  await ensureColumn('orders','checkout_id','checkout_id INT NULL, ADD INDEX (checkout_id)');
+  await ensureColumn('orders','item_name','item_name VARCHAR(200) NULL');
+  await ensureColumn('orders','quantity','quantity INT NOT NULL DEFAULT 1');
+  await ensureColumn('orders','unit_price','unit_price DECIMAL(10,2) NULL');
+  await ensureColumn('orders','cancelled_at','cancelled_at DATETIME NULL');
+  await ensureColumn('orders','refund_status',"refund_status ENUM('none','pending','refunded','failed') NOT NULL DEFAULT 'none'");
+  await ensureColumn('orders','refund_amount','refund_amount DECIMAL(10,2) NULL');
+
+  // Money movements. Rows are only ever added.
+  await executeQuery(`CREATE TABLE IF NOT EXISTS transactions (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    kind ENUM('charge','platform_fee','delivery_fee','refund') NOT NULL,
+    checkout_id INT NOT NULL,
+    order_id INT NULL,
+    user_id INT NULL,
+    vendor_id INT NULL,
+    order_type VARCHAR(20) NULL,
+    description VARCHAR(255) NULL,
+    amount DECIMAL(10,2) NOT NULL,
+    provider VARCHAR(20) NOT NULL,
+    provider_ref VARCHAR(255) NULL,
+    created_at DATETIME NOT NULL,
+    INDEX (checkout_id), INDEX (vendor_id, created_at)
+  )`);
+
+  await executeQuery(`CREATE TABLE IF NOT EXISTS notifications (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    recipient_type ENUM('customer','vendor') NOT NULL,
+    recipient_id INT NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    body VARCHAR(500) NULL,
+    link VARCHAR(300) NULL,
+    created_at DATETIME NOT NULL,
+    read_at DATETIME NULL,
+    INDEX (recipient_type, recipient_id, id)
+  )`);
+  logger.info('Order, payment and notification tables ensured');
 }
 
 module.exports = { initDatabase };

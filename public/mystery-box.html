@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Grabrush - Mystery Box</title>
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+  </style>
+</head>
+<body>
+  <div class="app-container">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-top">
+        <a href="/location" class="location-selector">
+          <svg class="location-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+          <span class="location-text">Set your location</span>
+          <svg class="chevron-icon" width="12" height="12" viewBox="0 0 12 12" fill="none">
+            <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </a>
+        <a href="/my-orders" class="header-link">My orders</a>
+      </div>
+      <div class="search-bar">
+        <svg class="search-icon" width="18" height="18" viewBox="0 0 18 18" fill="none">
+          <circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.5"/>
+          <path d="m13 13 3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+        </svg>
+        <input type="text" placeholder="Search for food or restaurants" class="search-input" />
+      </div>
+    </header>
+
+    <!-- Category Filter Bar -->
+    <div class="category-bar">
+      <a href="/welcome" class="category-item" data-category="all">
+        <div class="category-icon">□</div>
+        <span>All</span>
+      </a>
+      <div class="category-item active" data-category="mystery-box">
+        <div class="category-icon">🎁</div>
+        <span>Mystery Box</span>
+      </div>
+      <a href="/welcome?category=premium-dine-in" class="category-item" data-category="premium-dine-in">
+        <div class="category-icon">⭐</div>
+        <span>Premium Dine-in</span>
+      </a>
+      <a href="/welcome?category=grocery" class="category-item" data-category="grocery">
+        <div class="category-icon">🛒</div>
+        <span>Grocery</span>
+      </a>
+      <a href="/welcome?category=deals" class="category-item" data-category="deals">
+        <div class="category-icon">🏷️</div>
+        <span>Deals</span>
+      </a>
+    </div>
+
+    <div class="listing-filters">
+      <label>Sort by
+        <select id="boxSort" class="sort-select">
+          <option value="ending">Pickup ending soonest</option>
+          <option value="distance">Nearest</option>
+          <option value="savings">Biggest savings</option>
+          <option value="price">Lowest price</option>
+        </select>
+      </label>
+      <label>Price
+        <select id="boxPrice" class="sort-select">
+          <option value="">Any price</option>
+          <option value="5">Up to $5</option>
+          <option value="10">Up to $10</option>
+          <option value="20">Up to $20</option>
+        </select>
+      </label>
+    </div>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <div id="mysteryBoxList" class="listing-grid"><p class="listing-empty">Loading mystery boxes…</p>
+        <!-- Mystery box items will be loaded here -->
+      </div>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <a href="/welcome" class="nav-item">
+        <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Home</span>
+      </a>
+      <a href="/cart" class="nav-item">
+        <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Cart</span>
+      </a>
+      <a href="/favorites" class="nav-item">
+        <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Favourites</span>
+      </a>
+      <a href="/account" class="nav-item">
+        <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="12" cy="7" r="4" stroke="currentColor" stroke-width="2"/>
+        </svg>
+        <span>Account</span>
+      </a>
+    </nav>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/mystery-box.js"></script>
+</body>
+</html>

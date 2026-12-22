@@ -23,6 +23,7 @@
     .status-in_progress { background:#e0e0e0; color:#424242; }
     .status-ready { background:#FFE082; color:#E65100; }
     .status-completed { background:#C8E6C9; color:#2E7D32; }
+    .status-cancelled { background:#fdecea; color:#8c1d18; }
     .order-actions button { background:#4CAF50; color:#fff; border:none; padding:6px 10px; border-radius:6px; font-size:12px; cursor:pointer; }
     .order-actions button.secondary { background:#FF9800; }
     .empty { text-align:center; padding:30px; color:#666; font-size:13px; }
@@ -50,6 +51,10 @@
       <h2>Completed</h2>
       <div class="orders-grid" id="grid-completed"></div>
     </div>
+    <div class="orders-section" id="section-cancelled">
+      <h2>Cancelled</h2>
+      <div class="orders-grid" id="grid-cancelled"></div>
+    </div>
   </div>
   <nav class="bottom-nav">
     <a href="/vendor/dashboard" class="nav-item" data-nav="home"><span>Home</span></a>
@@ -57,16 +62,17 @@
     <a href="/vendor/products-page" class="nav-item" data-nav="products"><span>Products</span></a>
     <a href="/vendor/account" class="nav-item" data-nav="account"><span>Account</span></a>
   </nav>
+  <script src="/common.js"></script>
   <script>
     async function fetchJSON(url, options={}){ const res = await fetch(url, { headers:{'Content-Type':'application/json'}, ...options }); if(!res.ok) throw new Error('Request failed '+res.status); return res.json(); }
     function formatTime(dt){ if(!dt) return ''; const d = new Date(dt); let h=d.getHours(), m=d.getMinutes(); const am=h>=12?'PM':'AM'; const dispH = h%12||12; return dispH+":"+(m<10?"0"+m:m)+" "+am; }
-    function pickupWindow(s,e){ if(!s||!e) return ''; return formatTime(s)+" - "+formatTime(e); }
+    function pickupWindow(s,e){ return e ? GR.pickupWindow(s,e) : ''; }
 
     function orderCard(o){
       const div=document.createElement('div'); div.className='order-card';
       const type = o.order_type==='mystery_box' ? 'Mystery Box' : 'Product';
       const details = o.order_type==='mystery_box' ? (o.mystery_box_product_names || 'Surprise selection') : (o.description || o.item_title || '');
-  div.innerHTML = `<div class="order-left">\n        <div class="order-title">#${o.id} - ${type}</div>\n        <div class="order-details">${details}</div>\n        ${pickupWindow(o.pickup_start_time,o.pickup_end_time)?`<div class='order-pickup'>Pickup: ${pickupWindow(o.pickup_start_time,o.pickup_end_time)}</div>`:''}\n      </div>\n      <div class="order-right">\n        <div class="order-price">$${Number(o.price).toFixed(2)}</div>\n        <div class="status-pill status-${o.status}">${o.status==='in_progress' ? 'New' : o.status.replace('_',' ')}</div>\n        <div class="order-actions"></div>\n      </div>`;
+  div.innerHTML = `<div class="order-left">\n        <div class="order-title">#${o.id}: ${o.quantity} × ${GR.esc(o.item_title || type)}</div>\n        <div class="order-details">${GR.esc(details)}</div>\n        ${pickupWindow(o.pickup_start_time,o.pickup_end_time)?`<div class='order-pickup'>Pickup: ${pickupWindow(o.pickup_start_time,o.pickup_end_time)}</div>`:''}\n      </div>\n      <div class="order-right">\n        <div class="order-price">$${Number(o.price).toFixed(2)}</div>\n        <div class="status-pill status-${o.status}">${o.status==='in_progress' ? 'New' : o.status.replace('_',' ')}</div>\n        <div class="order-actions"></div>\n      </div>`;
       const actions = div.querySelector('.order-actions');
       if(o.status==='in_progress'){
         const btn=document.createElement('button'); btn.textContent='Mark as Ready'; btn.onclick=()=>updateStatus(o.id,'ready'); actions.appendChild(btn);
@@ -78,11 +84,11 @@
 
     async function loadOrders(){
       try {
-        const data = await fetchJSON('/vendor/orders');
+        const data = await fetchJSON('/vendor/orders?limit=200');
         if(!data.success) throw new Error('Failed to load orders');
-        const byStatus = { in_progress: [], ready: [], completed: [] };
+        const byStatus = { in_progress: [], ready: [], completed: [], cancelled: [] };
         data.data.forEach(o=>{ if(byStatus[o.status]) byStatus[o.status].push(o); });
-        ['in_progress','ready','completed'].forEach(st => {
+        ['in_progress','ready','completed','cancelled'].forEach(st => {
           const grid=document.getElementById('grid-'+st); grid.innerHTML='';
           if(byStatus[st].length===0){
             const label = st==='in_progress' ? 'new' : st.replace('_',' ');
@@ -101,6 +107,7 @@
     }
 
     document.getElementById('refreshBtn').addEventListener('click', loadOrders);
+    setInterval(() => { if (!document.hidden) loadOrders(); }, 30000);
     loadOrders();
   </script>
 </body>

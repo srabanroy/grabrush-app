@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Grabush - Find Nearby Stores</title>
+    <title>GrabRush - Find Nearby Stores</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="/style.css">
     <style>
@@ -155,14 +155,14 @@
             
             <div class="radius-control">
                 <h3>Search Radius</h3>
-                <input type="range" id="radiusSlider" class="radius-slider" min="1" max="10" value="3" step="0.5">
+                <input type="range" id="radiusSlider" class="radius-slider" min="1" max="25" value="10" step="1" aria-label="Search radius in miles">
                 <div class="radius-value">
-                    <span id="radiusValue">3</span> km
+                    <span id="radiusValue">10</span> miles
                 </div>
             </div>
             
             <div id="storesContainer">
-                <h2>Stores within <span id="storesRadius">3</span> km</h2>
+                <h2>Stores within <span id="storesRadius">10</span> miles</h2>
                 <div id="storesList" class="stores-list">
                     <!-- Stores will be loaded here -->
                 </div>
@@ -199,334 +199,80 @@
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/common.js"></script>
     <script>
-        let map;
-        let userMarker;
-        let radiusCircle;
-        let userLocation = null;
-        let userFavorites = [];
-        const radiusSlider = document.getElementById('radiusSlider');
-        const radiusValue = document.getElementById('radiusValue');
-        const storesRadius = document.getElementById('storesRadius');
+        const slider = document.getElementById('radiusSlider');
         const storesList = document.getElementById('storesList');
         const errorMessage = document.getElementById('error-message');
-        const locationHeaderText = document.getElementById('location-header-text');
-        
-        // Get user's first name and update header
-        fetch('/api/user-info')
-            .then(res => res.json())
-            .then(data => {
-                if (data.success && data.firstName) {
-                    locationHeaderText.textContent = `Hi ${data.firstName}! See what's available near you`;
-                }
-            })
-            .catch(err => console.log('Could not fetch user info'));
-        
-        // Load user's favorites
-        async function loadFavorites() {
+        let map, circle, markers, stores = [], favorites = [], here = null;
+        slider.value = GR.radius();
+
+        const pin = color => L.divIcon({ className: '', iconSize: [22, 22], iconAnchor: [11, 11],
+            html: `<div style="width:22px;height:22px;border-radius:50%;background:${color};border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.5)"></div>` });
+
+        function drawMap() {
+            // Leaflet and its free OpenStreetMap tiles load from outside. The list works without them.
+            if (!window.L || !here) { document.getElementById('map').style.display = 'none'; return; }
+            document.getElementById('map').style.display = '';
+            if (!map) {
+                map = L.map('map');
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(map);
+                markers = L.layerGroup().addTo(map);
+                L.marker([here.lat, here.lng], { icon: pin('#d32f2f') }).addTo(map).bindPopup('You are here');
+            }
+            if (circle) circle.remove();
+            circle = L.circle([here.lat, here.lng], { color: '#4CAF50', fillOpacity: 0.12, radius: GR.radius() * 1609.34 }).addTo(map);
+            map.fitBounds(circle.getBounds(), { padding: [20, 20], animate: false });
+            markers.clearLayers();
+            GR.nearby(stores, here).filter(s => s.distance !== null).forEach(s => {
+                L.marker([s.lat, s.lng], { icon: pin(s.type === 'grocery' ? '#1565c0' : '#ef6c00') }).addTo(markers)
+                    .bindPopup(`<a href="/vendor-profile?id=${s.id}"><b>${GR.esc(s.name)}</b></a><br>${s.distance.toFixed(1)} miles away`);
+            });
+        }
+
+        function drawList() {
+            document.getElementById('radiusValue').textContent = GR.radius();
+            document.getElementById('storesRadius').textContent = GR.radius();
+            const near = GR.sortItems(GR.nearby(stores, here), 'distance');
+            storesList.innerHTML = near.length ? near.map(s => {
+                const saved = favorites.some(f => f.name === s.name);
+                return `<div class="store-card">
+                    <button type="button" class="heart-icon" style="border:none;background:none;font-size:24px;color:#c2185b;cursor:pointer" data-id="${s.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove' : 'Save'} ${GR.esc(s.name)}">${saved ? '♥' : '♡'}</button>
+                    <span class="store-type ${s.type}">${s.type === 'grocery' ? 'Grocery' : 'Restaurant'}</span>
+                    <h4><a href="/vendor-profile?id=${s.id}">${GR.esc(s.name)}</a></h4>
+                    <div class="store-distance">${s.distance === null ? GR.esc(s.address) : `${s.distance.toFixed(1)} miles away`}</div>
+                </div>`;
+            }).join('') : '<p class="listing-empty">No stores within this distance. Try a wider radius.</p>';
+        }
+
+        const draw = () => { drawList(); drawMap(); };
+
+        slider.addEventListener('input', () => { GR.setRadius(slider.value); drawList(); });
+        slider.addEventListener('change', drawMap);
+        storesList.addEventListener('click', async e => {
+            const button = e.target.closest('[data-id]');
+            if (!button) return;
+            const s = stores.find(x => x.id === Number(button.dataset.id));
+            const saved = favorites.some(f => f.name === s.name);
             try {
-                const response = await fetch('/api/favorites');
-                const data = await response.json();
-                if (data.success) {
-                    userFavorites = data.favorites;
-                }
-            } catch (error) {
-                console.error('Error loading favorites:', error);
-            }
-        }
-        
-        // Toggle favorite
-        async function toggleFavorite(storeName, storeType, lat, lng) {
-            const isFavorited = userFavorites.some(fav => fav.name === storeName);
-            
-            try {
-                const endpoint = isFavorited ? '/api/favorites/remove' : '/api/favorites/add';
-                const body = isFavorited ? { storeName } : { storeName, storeType, lat, lng };
-                
-                const response = await fetch(endpoint, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(body)
-                });
-                
-                const data = await response.json();
-                if (data.success) {
-                    userFavorites = data.favorites;
-                    updateStoreCards();
-                }
-            } catch (error) {
-                console.error('Error toggling favorite:', error);
-            }
-        }
-        
-        // Check if store is favorited
-        function isFavorited(storeName) {
-            return userFavorites.some(fav => fav.name === storeName);
-        }
-        
-        // Initialize map
-        function initMap(lat, lng) {
-            map = L.map('map').setView([lat, lng], 15);
-            
-            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-                attribution: '© OpenStreetMap contributors',
-                maxZoom: 19
-            }).addTo(map);
-            
-            // Add user location marker
-            const userIcon = L.icon({
-                iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-                shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
-                iconSize: [25, 41],
-                iconAnchor: [12, 41],
-                popupAnchor: [1, -34],
-                shadowSize: [41, 41]
-            });
-            
-            userMarker = L.marker([lat, lng], {icon: userIcon}).addTo(map);
-            userMarker.bindPopup('Your Location').openPopup();
-        }
-        
-        // Update radius circle and search stores
-        function updateRadius(radiusKm) {
-            if (!userLocation) return;
-            
-            radiusValue.textContent = radiusKm.toFixed(1);
-            storesRadius.textContent = radiusKm.toFixed(1);
-            
-            // Remove old circle
-            if (radiusCircle) {
-                map.removeLayer(radiusCircle);
-            }
-            
-            // Draw new circle (convert km to meters)
-            radiusCircle = L.circle([userLocation.lat, userLocation.lng], {
-                color: '#4CAF50',
-                fillColor: '#4CAF50',
-                fillOpacity: 0.2,
-                radius: radiusKm * 1000
-            }).addTo(map);
-            
-            // Fit map to show circle
-            map.fitBounds(radiusCircle.getBounds(), {padding: [50, 50]});
-            
-            // Find and display stores within radius
-            findStoresWithinRadius(radiusKm);
-        }
-        
-        // Initialize stores when location is available
-        function initializeStores() {
-            if (userLocation) {
-                mockStores = generateStoresAroundLocation(userLocation.lat, userLocation.lng);
-                updateRadius(parseFloat(radiusSlider.value));
-            }
-        }
-        
-        // Get user's current location
-        function getCurrentLocation() {
-            if (!navigator.geolocation) {
-                showError('Geolocation is not supported by your browser.');
-                return;
-            }
-            
-            navigator.geolocation.getCurrentPosition(
-                function(position) {
-                    userLocation = {
-                        lat: position.coords.latitude,
-                        lng: position.coords.longitude
-                    };
-                    
-                    initMap(userLocation.lat, userLocation.lng);
-                    loadFavorites().then(() => {
-                        initializeStores();
-                    });
-                    hideError();
-                },
-                function(error) {
-                    let errorMsg = 'Unable to retrieve your location. ';
-                    switch(error.code) {
-                        case error.PERMISSION_DENIED:
-                            errorMsg += 'Please allow location access and refresh the page.';
-                            break;
-                        case error.POSITION_UNAVAILABLE:
-                            errorMsg += 'Location information is unavailable.';
-                            break;
-                        case error.TIMEOUT:
-                            errorMsg += 'Location request timed out.';
-                            break;
-                    }
-                    showError(errorMsg);
-                },
-                {
-                    enableHighAccuracy: true,
-                    timeout: 10000,
-                    maximumAge: 0
-                }
-            );
-        }
-        
-        // Generate stores around user location (in production, this would come from your database)
-        function generateStoresAroundLocation(userLat, userLng) {
-            const storeTemplates = [
-                { name: 'Fresh Market', type: 'grocery' },
-                { name: 'Green Grocers', type: 'grocery' },
-                { name: 'Bella Vista Restaurant', type: 'restaurant' },
-                { name: 'The Gourmet Kitchen', type: 'restaurant' },
-                { name: 'City Market', type: 'grocery' },
-                { name: 'Seaside Bistro', type: 'restaurant' },
-                { name: 'Mountain View Cafe', type: 'restaurant' },
-                { name: 'Downtown Diner', type: 'restaurant' },
-                { name: 'Organic Foods', type: 'grocery' },
-                { name: 'The Rustic Table', type: 'restaurant' },
-                { name: 'Super Mart', type: 'grocery' },
-                { name: 'Food Express', type: 'grocery' },
-                { name: 'Corner Store', type: 'grocery' },
-                { name: 'Pizza Palace', type: 'restaurant' },
-                { name: 'Quick Bite', type: 'restaurant' },
-                { name: 'Local Market', type: 'grocery' }
-            ];
-            
-            // Generate stores at random distances and directions from user
-            return storeTemplates.map((template, index) => {
-                // Random distance between 0.3 and 10 km
-                const distance = 0.3 + Math.random() * 9.7;
-                // Random direction (0 to 360 degrees)
-                const bearing = Math.random() * 360;
-                
-                // Calculate new coordinates (rough approximation)
-                const latOffset = (distance / 111) * Math.cos(bearing * Math.PI / 180);
-                const lngOffset = (distance / (111 * Math.cos(userLat * Math.PI / 180))) * Math.sin(bearing * Math.PI / 180);
-                
-                return {
-                    name: template.name,
-                    type: template.type,
-                    lat: userLat + latOffset,
-                    lng: userLng + lngOffset
-                };
-            });
-        }
-        
-        let mockStores = [];
-        
-        // Calculate distance between two coordinates (Haversine formula)
-        function calculateDistance(lat1, lng1, lat2, lng2) {
-            const R = 6371; // Earth's radius in km
-            const dLat = (lat2 - lat1) * Math.PI / 180;
-            const dLng = (lng2 - lng1) * Math.PI / 180;
-            const a = Math.sin(dLat/2) * Math.sin(dLat/2) +
-                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
-                      Math.sin(dLng/2) * Math.sin(dLng/2);
-            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-            return R * c;
-        }
-        
-        // Find stores within radius
-        function findStoresWithinRadius(radiusKm) {
-            if (!userLocation) return;
-            
-            // Calculate actual distances from user location
-            const storesWithDistance = mockStores.map(store => ({
-                ...store,
-                distance: calculateDistance(userLocation.lat, userLocation.lng, store.lat, store.lng)
-            }));
-            
-            // Filter stores within radius
-            const nearbyStores = storesWithDistance
-                .filter(store => store.distance <= radiusKm)
-                .sort((a, b) => a.distance - b.distance);
-            
-            // Clear existing markers
-            if (map) {
-                map.eachLayer(layer => {
-                    if (layer instanceof L.Marker && layer !== userMarker) {
-                        map.removeLayer(layer);
-                    }
-                });
-            }
-            
-            // Display stores
-            displayStores(nearbyStores);
-            
-            // Add markers for nearby stores
-            nearbyStores.forEach(store => {
-                const storeIcon = L.icon({
-                    iconUrl: store.type === 'restaurant' 
-                        ? 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-orange.png'
-                        : 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
-                    shadowUrl: 'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png',
-                    iconSize: [25, 41],
-                    iconAnchor: [12, 41],
-                    popupAnchor: [1, -34],
-                    shadowSize: [41, 41]
-                });
-                
-                L.marker([store.lat, store.lng], {icon: storeIcon})
-                    .addTo(map)
-                    .bindPopup(`<b>${store.name}</b><br>${store.type === 'restaurant' ? '🍽️ Restaurant' : '🛒 Grocery'}<br>${store.distance.toFixed(1)} km away`);
-            });
-        }
-        
-        // Display stores in list
-        function displayStores(stores) {
-            if (stores.length === 0) {
-                storesList.innerHTML = '<p style="text-align: center; color: #666; grid-column: 1 / -1;">No stores found within this radius. Try increasing the radius.</p>';
-                return;
-            }
-            
-            storesList.innerHTML = stores.map((store, index) => {
-                const favorited = isFavorited(store.name);
-                const storeId = `store-${index}`;
-                return `
-                <div class="store-card" id="${storeId}">
-                    <span class="heart-icon ${favorited ? 'filled' : 'unfilled'}" 
-                          data-store-name="${store.name.replace(/"/g, '&quot;')}"
-                          data-store-type="${store.type}"
-                          data-store-lat="${store.lat}"
-                          data-store-lng="${store.lng}">
-                        ${favorited ? '❤️' : '🤍'}
-                    </span>
-                    <span class="store-type ${store.type}">${store.type === 'restaurant' ? '🍽️ Restaurant' : '🛒 Grocery'}</span>
-                    <h4>${store.name}</h4>
-                    <div class="store-distance">📍 ${store.distance.toFixed(1)} km away</div>
-                </div>
-            `;
-            }).join('');
-            
-            // Add event listeners to heart icons
-            document.querySelectorAll('.heart-icon').forEach(heart => {
-                heart.addEventListener('click', function() {
-                    const storeName = this.getAttribute('data-store-name');
-                    const storeType = this.getAttribute('data-store-type');
-                    const lat = parseFloat(this.getAttribute('data-store-lat'));
-                    const lng = parseFloat(this.getAttribute('data-store-lng'));
-                    toggleFavorite(storeName, storeType, lat, lng);
-                });
-            });
-        }
-        
-        // Update store cards after favorite toggle
-        function updateStoreCards() {
-            const currentRadius = parseFloat(radiusSlider.value);
-            findStoresWithinRadius(currentRadius);
-        }
-        
-        // Error handling
-        function showError(message) {
-            errorMessage.textContent = message;
-            errorMessage.style.display = 'block';
-        }
-        
-        function hideError() {
-            errorMessage.style.display = 'none';
-        }
-        
-        // Event listeners
-        radiusSlider.addEventListener('input', function() {
-            updateRadius(parseFloat(this.value));
+                favorites = (await GR.request(`/api/favorites/${saved ? 'remove' : 'add'}`, { method: 'POST',
+                    body: { storeName: s.name, storeType: s.type, storeId: s.id, lat: s.lat, lng: s.lng } })).favorites;
+                drawList();
+            } catch (error) { GR.toast(error.message, true); }
         });
-        
-        // Request location on page load
-        getCurrentLocation();
+
+        (async () => {
+            GR.request('/api/user-info').then(d => { document.getElementById('location-header-text').textContent = `Hi ${d.firstName}! See what's available near you`; }).catch(() => {});
+            try {
+                [stores, favorites] = await Promise.all([
+                    GR.request('/api/listings').then(d => d.stores), GR.request('/api/favorites').then(d => d.favorites)]);
+            } catch (error) { errorMessage.textContent = error.message; errorMessage.style.display = 'block'; }
+            here = GR.savedLocation();
+            draw();
+            const found = await GR.detectLocation();
+            if (found) { here = found; draw(); }
+            else { errorMessage.textContent = "We couldn't get your location, so distances aren't shown. Allow location access in your browser and reload."; errorMessage.style.display = 'block'; }
+        })();
     </script>
 </body>
 </html>

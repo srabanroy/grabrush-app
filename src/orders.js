@@ -1,0 +1,484 @@
+// Checkout, payment confirmation, cancellation and refunds.
+const { pool } = require('../database');
+const logger = require('./logger');
+const config = require('./config');
+const { getProvider } = require('./payments');
+const { loadItem, toCents } = require('./listings');
+const { notify } = require('./notifications');
+const { sendOrderConfirmation, sendCancellation } = require('./email');
+
+const HOUR = 60 * 60 * 1000;
+
+class OrderError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function inTransaction(work) {
+  const db = await pool.getConnection();
+  try {
+    // Read the latest committed stock after waiting for a lock, not the stock from when we started.
+    await db.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await db.beginTransaction();
+    const result = await work(db);
+    await db.commit();
+    return result;
+  } catch (error) {
+    await db.rollback();
+    throw error;
+  } finally {
+    db.release();
+  }
+}
+
+function money(cents) {
+  return (cents / 100).toFixed(2);
+}
+
+/* ---------- Cart ---------- */
+
+// The cart stores only what and how many. Names, prices and stock always come from the listing.
+function parseCart(text) {
+  let raw = [];
+  try { raw = JSON.parse(text || '[]'); } catch { return []; }
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter(i => i && ['mystery_box', 'product'].includes(i.type) && Number.isInteger(i.id) && Number.isInteger(i.quantity) && i.quantity > 0)
+    .map(({ type, id, quantity }) => ({ type, id, quantity }));
+}
+
+async function readCart(userId) {
+  const [rows] = await pool.execute('SELECT cart FROM users WHERE id = ?', [userId]);
+  const items = [];
+  for (const entry of parseCart(rows.length ? rows[0].cart : null)) {
+    const listing = await loadItem(pool, entry.type, entry.id);
+    if (!listing) continue;
+    const problem = !listing.available ? 'No longer available'
+      : listing.quantity < entry.quantity ? `Only ${listing.quantity} left` : null;
+    items.push({ ...listing, stock: listing.quantity, quantity: entry.quantity, problem });
+  }
+  const subtotal = items.reduce((sum, i) => sum + toCents(i.price) * i.quantity, 0);
+  const fees = items.length ? { delivery: config.deliveryFeeCents, platform: config.platformFeeCents } : { delivery: 0, platform: 0 };
+  return {
+    cart: items,
+    totals: {
+      subtotal: subtotal / 100,
+      deliveryFee: fees.delivery / 100,
+      platformFee: fees.platform / 100,
+      total: (subtotal + fees.delivery + fees.platform) / 100
+    },
+    latePickupPolicy: config.latePickupPolicy
+  };
+}
+
+async function setCartItem(userId, { type, id, quantity, add = false }) {
+  await inTransaction(async db => {
+    const [rows] = await db.execute('SELECT cart FROM users WHERE id = ? FOR UPDATE', [userId]);
+    if (!rows.length) throw new OrderError(404, 'Account not found');
+    let cart = parseCart(rows[0].cart);
+    const current = cart.find(i => i.type === type && i.id === id);
+    const wanted = add ? (current ? current.quantity : 0) + quantity : quantity;
+
+    if (wanted > 0) {
+      const listing = await loadItem(db, type, id);
+      if (!listing || !listing.available) throw new OrderError(409, 'This item is no longer available');
+      if (wanted > listing.quantity) throw new OrderError(409, `Only ${listing.quantity} left`);
+    }
+    if (wanted <= 0) cart = cart.filter(i => i !== current);
+    else if (current) current.quantity = wanted;
+    else cart.push({ type, id, quantity: wanted });
+
+    await db.execute('UPDATE users SET cart = ? WHERE id = ?', [JSON.stringify(cart), userId]);
+  });
+  return readCart(userId);
+}
+
+/* ---------- Checkout ---------- */
+
+function validTimeZone(value) {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value });
+    return typeof value === 'string' ? value.slice(0, 64) : null;
+  } catch { return null; }
+}
+
+const stockTable = type => (type === 'mystery_box' ? 'mystery_boxes' : 'products');
+
+async function restock(db, order) {
+  const id = order.order_type === 'mystery_box' ? order.mystery_box_id : order.product_id;
+  if (id) await db.execute(`UPDATE ${stockTable(order.order_type)} SET quantity = quantity + ? WHERE id = ?`, [order.quantity, id]);
+}
+
+async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal }) {
+  if (acceptedLatePolicy !== true) {
+    throw new OrderError(400, 'Please confirm that you understand the late pickup rule');
+  }
+  const alreadyPaid = await settleUnfinishedCheckouts(userId);
+  if (alreadyPaid) return { checkoutId: alreadyPaid, redirect: `/order-confirmation?checkout=${alreadyPaid}` };
+
+  const provider = getProvider();
+  const now = new Date();
+  const created = await inTransaction(async db => {
+    const [users] = await db.execute('SELECT email, cart FROM users WHERE id = ? FOR UPDATE', [userId]);
+    const [open] = await db.execute("SELECT id FROM checkouts WHERE user_id = ? AND status = 'pending' LIMIT 1", [userId]);
+    if (open.length) throw new OrderError(409, 'Your order is already being processed.');
+    // A fixed order avoids two checkouts waiting on each other's locks.
+    const entries = parseCart(users.length ? users[0].cart : null)
+      .sort((a, b) => a.type.localeCompare(b.type) || a.id - b.id);
+    if (!entries.length) throw new OrderError(400, 'Your cart is empty');
+
+    const lines = [];
+    for (const entry of entries) {
+      const item = await loadItem(db, entry.type, entry.id, { lock: true });
+      if (!item || !item.available) throw new OrderError(409, `${item ? item.name : 'An item'} is no longer available. Remove it to continue.`);
+      if (item.quantity < entry.quantity) throw new OrderError(409, `Only ${item.quantity} of ${item.name} left. Update the quantity to continue.`);
+      lines.push({ ...item, quantity: entry.quantity, unitCents: toCents(item.price) });
+    }
+
+    const subtotal = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
+    const total = subtotal + config.deliveryFeeCents + config.platformFeeCents;
+    if (expectedTotal !== undefined && toCents(expectedTotal) !== total) {
+      throw new OrderError(409, 'A price in your cart just changed. Please review the new total.');
+    }
+
+    const [checkout] = await db.execute(
+      `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, total, provider, time_zone, late_policy_accepted_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(total), provider.name, validTimeZone(timeZone), now, now]);
+
+    for (const line of lines) {
+      const [taken] = await db.execute(
+        `UPDATE ${stockTable(line.type)} SET quantity = quantity - ? WHERE id = ? AND quantity >= ?`, [line.quantity, line.id, line.quantity]);
+      if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
+      await db.execute(
+        `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
+           description, pickup_start_time, pickup_end_time, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+        [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
+          line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
+          line.description || null, line.pickupStart || null,
+          line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR), checkout.insertId]);
+    }
+    return { id: checkout.insertId, lines, email: users[0].email };
+  });
+
+  const payable = created.lines.map(l => ({ name: `${l.name} (${l.vendorName})`, quantity: l.quantity, unitCents: l.unitCents }));
+  if (config.deliveryFeeCents) payable.push({ name: 'Delivery fee', quantity: 1, unitCents: config.deliveryFeeCents });
+  if (config.platformFeeCents) payable.push({ name: 'Platform fee', quantity: 1, unitCents: config.platformFeeCents });
+
+  let payment;
+  try {
+    payment = await provider.createPayment({ checkoutId: created.id, email: created.email, lines: payable });
+    await pool.execute('UPDATE checkouts SET provider_ref = ? WHERE id = ?', [payment.ref, created.id]);
+  } catch (error) {
+    logger.error('Could not start payment', error);
+    await releaseCheckout(created.id);
+    throw new OrderError(502, 'We could not start the payment. You have not been charged. Please try again.');
+  }
+
+  if (payment.paid) {
+    await finalizeCheckout(created.id, payment.paymentRef);
+    return { checkoutId: created.id, redirect: `/order-confirmation?checkout=${created.id}` };
+  }
+  return { checkoutId: created.id, redirect: payment.redirect };
+}
+
+// Marks a checkout paid. Safe to call more than once for the same payment.
+async function finalizeCheckout(checkoutId, paymentRef) {
+  const outcome = await inTransaction(async db => {
+    const [checkouts] = await db.execute('SELECT * FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
+    if (!checkouts.length) throw new OrderError(404, 'Order not found');
+    const checkout = checkouts[0];
+    if (checkout.status === 'paid') return { already: true };
+    const now = new Date();
+
+    const [orders] = await db.execute('SELECT * FROM orders WHERE checkout_id = ? ORDER BY id', [checkoutId]);
+    const record = (kind, amount, order) => db.execute(
+      `INSERT INTO transactions (kind, checkout_id, order_id, user_id, vendor_id, order_type, description, amount, provider, provider_ref, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [kind, checkoutId, order ? order.id : null, checkout.user_id, order ? order.vendor_id : null, order ? order.order_type : null,
+        order ? `${order.quantity} x ${order.item_name}`.slice(0, 255) : null, amount, checkout.provider, paymentRef, now]);
+    const recordPayment = async () => {
+      for (const order of orders) await record('charge', order.price, order);
+      if (Number(checkout.platform_fee) > 0) await record('platform_fee', checkout.platform_fee);
+      if (Number(checkout.delivery_fee) > 0) await record('delivery_fee', checkout.delivery_fee);
+    };
+
+    if (checkout.status === 'expired') {
+      // Paid after the hold was released, so the stock may be gone. The money goes back.
+      if (checkout.payment_ref) return { already: true };
+      await db.execute('UPDATE checkouts SET payment_ref = ? WHERE id = ?', [paymentRef, checkoutId]);
+      await db.execute("UPDATE orders SET refund_status = 'pending', refund_amount = price, cancelled_at = ? WHERE checkout_id = ?", [now, checkoutId]);
+      await recordPayment();
+      return { refundLate: true, checkout };
+    }
+
+    await db.execute("UPDATE checkouts SET status = 'paid', payment_ref = ?, paid_at = ? WHERE id = ?", [paymentRef, now, checkoutId]);
+    await db.execute("UPDATE orders SET status = 'in_progress' WHERE checkout_id = ?", [checkoutId]);
+    await db.execute("UPDATE users SET cart = '[]' WHERE id = ?", [checkout.user_id]);
+
+    await recordPayment();
+    return { orders, checkout };
+  });
+
+  if (outcome.already) return;
+  if (outcome.refundLate) {
+    logger.error(`Checkout ${checkoutId} was paid after it expired. Refunding it.`);
+    await refundCheckout(checkoutId);
+    return;
+  }
+
+  // The order is saved. A failed notification must never undo it.
+  try {
+    await notify('customer', outcome.checkout.user_id, {
+      title: 'Order confirmed',
+      body: outcome.orders.map(o => `${o.quantity} x ${o.item_name}`).join(', ').slice(0, 500),
+      link: `/order-confirmation?checkout=${checkoutId}`
+    });
+    for (const order of outcome.orders) {
+      await notify('vendor', order.vendor_id, {
+        title: `New order #${order.id}`, body: `${order.quantity} x ${order.item_name}`, link: '/vendor/orders-page'
+      });
+      await warnIfLowStock(order);
+    }
+    const summary = await getCheckout(checkoutId);
+    if (summary) await sendOrderConfirmation(summary);
+  } catch (error) {
+    logger.error('Order saved, but a notification failed', error);
+  }
+}
+
+async function warnIfLowStock(order) {
+  const id = order.order_type === 'mystery_box' ? order.mystery_box_id : order.product_id;
+  const [rows] = await pool.execute(`SELECT quantity FROM ${stockTable(order.order_type)} WHERE id = ?`, [id]);
+  if (!rows.length) return;
+  const left = rows[0].quantity;
+  // Only when this order crossed the line, so vendors get one warning and one sold-out notice.
+  if (left === 0) await notify('vendor', order.vendor_id, { title: `${order.item_name} is sold out`, link: '/vendor/products-page' });
+  else if (left <= config.lowStockThreshold && left + order.quantity > config.lowStockThreshold) {
+    await notify('vendor', order.vendor_id, { title: `Only ${left} left: ${order.item_name}`, link: '/vendor/products-page' });
+  }
+}
+
+// Gives reserved stock back when a checkout was never paid.
+async function releaseCheckout(checkoutId) {
+  await inTransaction(async db => {
+    const [rows] = await db.execute('SELECT status FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
+    if (!rows.length || rows[0].status !== 'pending') return;
+    const [orders] = await db.execute('SELECT * FROM orders WHERE checkout_id = ?', [checkoutId]);
+    for (const order of orders) await restock(db, order);
+    await db.execute("UPDATE orders SET status = 'cancelled' WHERE checkout_id = ?", [checkoutId]);
+    await db.execute("UPDATE checkouts SET status = 'expired' WHERE id = ?", [checkoutId]);
+  });
+}
+
+// Asks the payment provider what happened and brings our records in line with it.
+async function syncCheckout(checkout, { cancelIfUnpaid = false } = {}) {
+  if (checkout.status !== 'pending') return checkout.status;
+  // No reference yet: the payment is still being created, so leave it to the sweep.
+  if (!checkout.provider_ref) {
+    const stale = Date.now() - new Date(checkout.created_at).getTime() > config.checkoutHoldMinutes * 60000;
+    if (!stale) return 'pending';
+    await releaseCheckout(checkout.id);
+    return 'expired';
+  }
+  const provider = getProvider();
+  const result = cancelIfUnpaid ? await provider.cancelPayment(checkout.provider_ref) : await provider.getStatus(checkout.provider_ref);
+  if (result.status === 'paid') await finalizeCheckout(checkout.id, result.paymentRef);
+  else if (result.status === 'expired') await releaseCheckout(checkout.id);
+  return result.status;
+}
+
+// Before a new checkout, close any earlier one so the same stock isn't held twice.
+async function settleUnfinishedCheckouts(userId) {
+  const [rows] = await pool.execute("SELECT * FROM checkouts WHERE user_id = ? AND status = 'pending'", [userId]);
+  for (const checkout of rows) {
+    const status = await syncCheckout(checkout, { cancelIfUnpaid: true });
+    if (status === 'paid') return checkout.id;
+    if (status === 'pending') throw new OrderError(409, 'Your last payment is still being processed. Please wait a moment and try again.');
+  }
+  return null;
+}
+
+/* ---------- Reading orders ---------- */
+
+const ORDER_SELECT = `SELECT o.*, v.business_name, v.location, v.closing_time, v.logo_url, v.business_contact
+  FROM orders o JOIN vendors v ON v.id = o.vendor_id`;
+
+function cancelDeadline(order) {
+  const pickup = order.pickup_start_time || order.pickup_end_time;
+  return pickup ? new Date(new Date(pickup).getTime() - config.cancelHoursBeforePickup * HOUR) : null;
+}
+
+function toOrder(row) {
+  const deadline = cancelDeadline(row);
+  return {
+    id: row.id,
+    checkoutId: row.checkout_id,
+    type: row.order_type,
+    name: row.item_name || (row.order_type === 'mystery_box' ? 'Mystery Box' : 'Item'),
+    quantity: row.quantity,
+    price: Number(row.price),
+    status: row.status,
+    vendorName: row.business_name,
+    vendorLogo: row.logo_url,
+    vendorContact: row.business_contact,
+    pickupLocation: row.location,
+    closingTime: row.closing_time ? String(row.closing_time).slice(0, 5) : null,
+    pickupStart: row.pickup_start_time,
+    pickupEnd: row.pickup_end_time,
+    cancelBy: deadline,
+    canCancel: ['in_progress', 'ready'].includes(row.status) && !!deadline && deadline.getTime() >= Date.now(),
+    refundStatus: row.refund_status,
+    refundAmount: row.refund_amount === null ? null : Number(row.refund_amount),
+    createdAt: row.created_at
+  };
+}
+
+async function listOrders(userId) {
+  const [rows] = await pool.execute(
+    `${ORDER_SELECT} WHERE o.user_id = ? AND o.status <> 'pending_payment'
+     AND NOT (o.status = 'cancelled' AND o.cancelled_at IS NULL) ORDER BY o.id DESC LIMIT 100`, [userId]);
+  return rows.map(toOrder);
+}
+
+async function getCheckout(checkoutId, userId) {
+  const [rows] = await pool.execute(
+    `SELECT c.*, u.email, u.name FROM checkouts c LEFT JOIN users u ON u.id = c.user_id WHERE c.id = ? ${userId ? 'AND c.user_id = ?' : ''}`,
+    userId ? [checkoutId, userId] : [checkoutId]);
+  if (!rows.length) return null;
+  const c = rows[0];
+  const [orders] = await pool.execute(`${ORDER_SELECT} WHERE o.checkout_id = ? ORDER BY o.id`, [checkoutId]);
+  return {
+    id: c.id, status: c.status, email: c.email, customerName: c.name, timeZone: c.time_zone, providerRef: c.provider_ref,
+    testPayment: c.provider === 'test',
+    subtotal: Number(c.subtotal), deliveryFee: Number(c.delivery_fee), platformFee: Number(c.platform_fee), total: Number(c.total),
+    latePickupPolicy: config.latePickupPolicy, orders: orders.map(toOrder)
+  };
+}
+
+// The customer came back from the payment page.
+async function confirmReturn(userId, checkoutId) {
+  const [rows] = await pool.execute('SELECT * FROM checkouts WHERE id = ? AND user_id = ?', [checkoutId, userId]);
+  if (!rows.length) return null;
+  return syncCheckout(rows[0]);
+}
+
+/* ---------- Cancelling and refunds ---------- */
+
+async function cancelOrder(userId, orderId) {
+  await inTransaction(async db => {
+    const [found] = await db.execute('SELECT checkout_id FROM orders WHERE id = ? AND user_id = ?', [orderId, userId]);
+    if (!found.length) throw new OrderError(404, 'Order not found');
+    const checkoutId = found[0].checkout_id;
+    if (!checkoutId) throw new OrderError(409, 'This order can no longer be cancelled');
+    // Locking the checkout first keeps two cancellations from both refunding the fee.
+    const [[checkout]] = await db.execute('SELECT * FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
+    const [[order]] = await db.execute('SELECT * FROM orders WHERE id = ? FOR UPDATE', [orderId]);
+
+    if (order.status === 'cancelled') throw new OrderError(409, 'This order is already cancelled');
+    if (!['in_progress', 'ready'].includes(order.status)) throw new OrderError(409, 'This order can no longer be cancelled');
+    const deadline = cancelDeadline(order);
+    if (!deadline || deadline.getTime() < Date.now()) {
+      throw new OrderError(409, `Orders can only be cancelled up to ${config.cancelHoursBeforePickup} hours before pickup`);
+    }
+
+    const [[others]] = await db.execute(
+      "SELECT COUNT(*) AS active FROM orders WHERE checkout_id = ? AND id <> ? AND status <> 'cancelled'", [checkoutId, orderId]);
+    let refund = toCents(order.price);
+    // Fees come back once nothing from the payment is left to pick up.
+    if (Number(others.active) === 0) refund += toCents(checkout.platform_fee) + toCents(checkout.delivery_fee);
+
+    await db.execute(
+      "UPDATE orders SET status = 'cancelled', cancelled_at = ?, refund_status = 'pending', refund_amount = ? WHERE id = ?",
+      [new Date(), money(refund), orderId]);
+    await restock(db, order);
+  });
+
+  await refundOrder(orderId);
+  const [rows] = await pool.execute(`${ORDER_SELECT} WHERE o.id = ?`, [orderId]);
+  const order = toOrder(rows[0]);
+  try {
+    await notify('customer', userId, {
+      title: `Order #${orderId} cancelled`,
+      body: order.refundStatus === 'refunded' ? `Your refund of $${order.refundAmount.toFixed(2)} is on its way.` : 'Your refund is being processed.',
+      link: '/my-orders'
+    });
+    await notify('vendor', rows[0].vendor_id, { title: `Order #${orderId} was cancelled`, body: `${order.quantity} x ${order.name}`, link: '/vendor/orders-page' });
+    const [users] = await pool.execute('SELECT email FROM users WHERE id = ?', [userId]);
+    await sendCancellation(users[0].email, order);
+  } catch (error) {
+    logger.error('Order cancelled, but a notification failed', error);
+  }
+  return order;
+}
+
+// Sends one order's refund. The provider key makes a retry safe: it can't pay out twice.
+async function refundOrder(orderId) {
+  const [rows] = await pool.execute(
+    `SELECT o.*, c.payment_ref, c.provider FROM orders o JOIN checkouts c ON c.id = o.checkout_id
+     WHERE o.id = ? AND o.refund_status IN ('pending','failed')`, [orderId]);
+  if (!rows.length) return;
+  const order = rows[0];
+  let result;
+  try {
+    result = await getProvider().refund({
+      paymentRef: order.payment_ref, amountCents: toCents(order.refund_amount), key: `order-${order.id}`, orderId: order.id
+    });
+  } catch (error) {
+    logger.error(`Refund for order ${orderId} failed. It will be retried.`, error);
+    await pool.execute("UPDATE orders SET refund_status = 'failed' WHERE id = ? AND refund_status = 'pending'", [orderId]);
+    return;
+  }
+  await inTransaction(async db => {
+    const [updated] = await db.execute(
+      "UPDATE orders SET refund_status = 'refunded' WHERE id = ? AND refund_status IN ('pending','failed')", [orderId]);
+    if (!updated.affectedRows) return;
+    await db.execute(
+      `INSERT INTO transactions (kind, checkout_id, order_id, user_id, vendor_id, order_type, description, amount, provider, provider_ref, created_at)
+       VALUES ('refund', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [order.checkout_id, order.id, order.user_id, order.vendor_id, order.order_type, `Refund: ${order.quantity} x ${order.item_name}`.slice(0, 255),
+        -Number(order.refund_amount), order.provider, result.ref, new Date()]);
+  });
+}
+
+async function refundCheckout(checkoutId) {
+  const [[checkout]] = await pool.execute('SELECT * FROM checkouts WHERE id = ?', [checkoutId]);
+  const [orders] = await pool.execute('SELECT id, price FROM orders WHERE checkout_id = ? ORDER BY id', [checkoutId]);
+  const fees = toCents(checkout.platform_fee) + toCents(checkout.delivery_fee);
+  if (orders.length && fees) {
+    await pool.execute('UPDATE orders SET refund_amount = ? WHERE id = ?', [money(toCents(orders[0].price) + fees), orders[0].id]);
+  }
+  for (const order of orders) await refundOrder(order.id);
+}
+
+/* ---------- Background upkeep ---------- */
+
+let sweeping = false;
+async function sweep() {
+  if (sweeping) return;
+  sweeping = true;
+  try {
+    const cutoff = new Date(Date.now() - config.checkoutHoldMinutes * 60000);
+    const [unpaid] = await pool.execute("SELECT * FROM checkouts WHERE status = 'pending' AND created_at < ? LIMIT 50", [cutoff]);
+    for (const checkout of unpaid) {
+      try { await syncCheckout(checkout, { cancelIfUnpaid: true }); }
+      catch (error) { logger.error(`Could not settle checkout ${checkout.id}`, error); }
+    }
+    const [refunds] = await pool.execute(
+      `SELECT id FROM orders WHERE refund_status = 'failed'
+       OR (refund_status = 'pending' AND cancelled_at < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
+    for (const order of refunds) await refundOrder(order.id);
+  } catch (error) {
+    logger.error('Order upkeep failed', error);
+  } finally {
+    sweeping = false;
+  }
+}
+
+module.exports = {
+  OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
+  confirmReturn, listOrders, getCheckout, cancelOrder, sweep
+};

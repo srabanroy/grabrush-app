@@ -47,7 +47,9 @@
     <a href="/vendor/products-page" class="nav-item active" data-nav="products"><span>Products</span></a>
     <a href="/vendor/account" class="nav-item" data-nav="account"><span>Account</span></a>
   </nav>
+<script src="/common.js"></script>
 <script>
+  const { esc } = GR;
   const filterDefs=[
     {key:'all', label:'All'},
     {key:'mystery', label:'Mystery Boxes'},
@@ -57,10 +59,27 @@
   let currentFilter='all';
   async function fetchJSON(u,o={}){ const r= await fetch(u,o); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
   function renderFilters(){ const c=document.getElementById('filters'); c.innerHTML=''; filterDefs.forEach(f=>{ const b=document.createElement('button'); b.textContent=f.label; if(f.key===currentFilter) b.classList.add('active'); b.onclick=()=>{ currentFilter=f.key; renderFilters(); load(); }; c.appendChild(b); }); }
-  function card(item){ const d=document.createElement('div'); d.className='card'; const badges=[]; const imageUrl = item.image_url || 'https://via.placeholder.com/600x400?text=No+Image'; if(item.type==='mystery_box') badges.push('<span class="badge mystery">Mystery</span>'); if(item.is_premium) badges.push('<span class="badge premium">Premium</span>'); if(Number(item.discount)>0) badges.push('<span class="badge discount">Discount</span>'); d.innerHTML=`<img src="${imageUrl}" alt="${item.name || item.title || 'Item'} image" /><h3>${item.name || item.title || 'Item'}</h3><div class='badge-row'>${badges.join('')}</div><div class='price'>$${Number(item.price).toFixed(2)}</div><div class='desc'>${item.description||''}</div><div class='qty'>Left: ${item.quantity}</div><div class='actions'></div>`; const actions=d.querySelector('.actions'); if(item.type==='product'){ const edit=document.createElement('a'); edit.href='/vendor/product-edit?id='+item.id; edit.textContent='Edit'; actions.appendChild(edit); const del=document.createElement('button'); del.textContent='Delete'; del.className='delete'; del.onclick=()=>destroy(item.id); actions.appendChild(del); } return d; }
-  async function load(){ try { const resp = await fetchJSON('/vendor/catalog?filter='+encodeURIComponent(currentFilter)); if(!resp.success) throw new Error(resp.error||'Failed'); const list=document.getElementById('productList'); list.innerHTML=''; if(resp.data.length===0){ list.innerHTML='<div class="empty">No items</div>'; return; } resp.data.forEach(i=>list.appendChild(card(i))); } catch(e){ alert(e.message); } }
+  function priceText(item){
+    const original = item.type==='mystery_box' ? Number(item.original_price || item.price) : Number(item.price);
+    const final = item.type==='mystery_box' ? Number(item.price) : original*(1-Number(item.discount||0)/100);
+    return final < original ? `<s>${GR.money(original)}</s> ${GR.money(final)} <small>Save ${Math.round((1-final/original)*100)}%</small>` : GR.money(final);
+  }
+  function boxState(item){
+    if(new Date(item.pickup_end_time) <= new Date()) return 'Ended';
+    if(!item.is_active) return 'Paused';
+    return item.quantity > 0 ? 'On sale' : 'Sold out';
+  }
+  function boxActions(item, actions){
+    if(new Date(item.pickup_end_time) <= new Date()) return;
+    const add=(text, body)=>{ const b=document.createElement('button'); b.textContent=text; b.onclick=async()=>{ b.disabled=true; try { await GR.request('/vendor/mystery-boxes/'+item.id,{ method:'PUT', body }); } catch(e){ GR.toast(e.message,true); } load(); }; actions.appendChild(b); };
+    add(item.is_active ? 'Pause' : 'Resume', { is_active: !item.is_active });
+  }
+  function card(item){ const d=document.createElement('div'); d.className='card'; const badges=[]; const imageUrl = GR.image(item.image_url); if(item.type==='mystery_box') badges.push('<span class="badge mystery">Mystery</span>', `<span class="badge">${boxState(item)}</span>`, `<span class="badge">Pickup: ${GR.pickupWindow(item.pickup_start_time, item.pickup_end_time)}</span>`); if(item.is_premium) badges.push('<span class="badge premium">Premium</span>'); if(Number(item.discount)>0) badges.push('<span class="badge discount">Discount</span>'); d.innerHTML=`<img src="${imageUrl}" alt="" /><h3>${esc(item.name || item.title || 'Mystery Box')}</h3><div class='badge-row'>${badges.join('')}</div><div class='price'>${priceText(item)}</div><div class='desc'>${esc(item.description)}</div><div class='qty'>Left: ${item.quantity}</div><div class='actions'></div>`; const actions=d.querySelector('.actions'); if(item.type==='product'){ const edit=document.createElement('a'); edit.href='/vendor/product-edit?id='+item.id; edit.textContent='Edit'; actions.appendChild(edit); const del=document.createElement('button'); del.textContent='Delete'; del.className='delete'; del.onclick=()=>destroy(item.id); actions.appendChild(del); } else { boxActions(item, actions); } return d; }
+  async function load(){ try { const resp = await fetchJSON('/vendor/catalog?filter='+encodeURIComponent(currentFilter)); if(!resp.success) throw new Error(resp.error||'Failed'); const list=document.getElementById('productList'); list.innerHTML=''; if(resp.data.length===0){ list.innerHTML='<div class="empty">No items</div>'; return; } resp.data.forEach(i=>list.appendChild(card(i))); } catch(e){ GR.toast(e.message, true); } }
   async function destroy(id){ if(!confirm('Delete this product?')) return; try { const r= await fetchJSON('/vendor/products/'+id,{ method:'DELETE' }); if(!r.success) throw new Error(r.error||'Delete failed'); load(); } catch(e){ alert(e.message); } }
   renderFilters(); load();
+  // Keeps the number left current while customers order.
+  setInterval(() => { if(!document.hidden && !document.querySelector('.actions button:disabled')) load(); }, 15000);
 </script>
 </body>
 </html>

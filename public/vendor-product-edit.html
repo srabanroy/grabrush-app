@@ -63,8 +63,8 @@
           <input type="number" step="0.01" id="price" name="price" required />
         </div>
         <div class="col">
-          <label for="discount">Discount*</label>
-          <input type="number" step="0.01" id="discount" name="discount" />
+          <label for="discount">Discount (% off)</label>
+          <input type="number" step="0.01" min="0" max="95" id="discount" name="discount" />
         </div>
       </div>
       <div class="row">
@@ -91,11 +91,21 @@
           </select>
         </div>
         <div class="col">
-          <label for="enable_today">Enable Today?</label>
+          <label for="enable_today">Show as Dish of the day?</label>
           <select id="enable_today" name="enable_today">
             <option value="0">No</option>
             <option value="1">Yes</option>
           </select>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col">
+          <label for="pickup_start_time">Pickup starts</label>
+          <input type="datetime-local" id="pickup_start_time" name="pickup_start_time" />
+        </div>
+        <div class="col">
+          <label for="pickup_end_time">Pickup ends</label>
+          <input type="datetime-local" id="pickup_end_time" name="pickup_end_time" />
         </div>
       </div>
       <div class="actions">
@@ -145,9 +155,28 @@
   imageUrlInput.addEventListener('input', updateNewPreview);
   imageFileInput.addEventListener('change', updateNewPreview);
 
-  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No current image.'); } catch(e){ document.getElementById('status').textContent=e.message; }
+  // A UTC time as the value a datetime-local field expects.
+  function toLocalInput(value){ if(!value) return ''; const d=new Date(value); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
+  const field = id => document.getElementById(id);
+
+  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No current image.'); } catch(e){ document.getElementById('status').textContent=e.message; }
   }
-  async function save(e){ e.preventDefault(); const payload=new FormData(); payload.append('name', name.value); payload.append('description', description.value); payload.append('price', price.value); payload.append('discount', discount.value || '0'); payload.append('quantity', quantity.value || '0'); payload.append('category', category.value); payload.append('is_premium', is_premium.value); payload.append('enable_today', enable_today.value); const imageUrl = imageUrlInput.value.trim(); if(imageUrl) payload.append('image_url', imageUrl); const file = imageFileInput.files && imageFileInput.files[0]; if(file) payload.append('image_file', file); try { const r = await fetchJSON('/vendor/products/'+id,{ method:'PUT', body: payload }); if(!r.success) throw new Error(r.error||'Update failed'); status.textContent='Saved successfully'; setTimeout(()=>{ window.location.href='/vendor/products-page'; }, 800); } catch(err){ status.textContent=err.message; }
+  async function save(e){
+    e.preventDefault();
+    const payload = new FormData();
+    ['name','description','category','price','is_premium','enable_today'].forEach(k => payload.append(k, field(k).value));
+    payload.append('discount', field('discount').value || '0');
+    payload.append('quantity', field('quantity').value || '0');
+    ['pickup_start_time','pickup_end_time'].forEach(k => payload.append(k, field(k).value ? new Date(field(k).value).toISOString() : ''));
+    const imageUrl = imageUrlInput.value.trim();
+    if(imageUrl) payload.append('image_url', imageUrl);
+    const file = imageFileInput.files && imageFileInput.files[0];
+    if(file) payload.append('image_file', file);
+    try {
+      await fetchJSON('/vendor/products/'+id, { method:'PUT', body: payload });
+      field('status').textContent = 'Saved';
+      setTimeout(()=>{ window.location.href='/vendor/products-page'; }, 800);
+    } catch(err){ field('status').textContent = err.message; }
   }
   document.getElementById('editForm').addEventListener('submit', save);
   document.getElementById('cancelBtn').addEventListener('click', ()=>window.location.href='/vendor/products-page');

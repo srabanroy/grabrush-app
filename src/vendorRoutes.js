@@ -5,6 +5,7 @@ const multer = require('multer');
 const { body, validationResult } = require('express-validator');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
+const { notify, listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
 
@@ -60,6 +61,22 @@ function handleProductImageUpload(req, res, next) {
   });
 }
 
+// Browsers send pickup times as UTC. An empty value clears the time.
+function toDate(value) {
+  return value ? new Date(value) : null;
+}
+
+const isImageUrl = value => /^(https?:\/\/|\/uploads\/)/i.test(value);
+
+function pickupWindowError(start, end) {
+  if (start && end && new Date(end) <= new Date(start)) return 'Pickup must end after it starts';
+  return null;
+}
+
+// Orders a vendor should see: paid ones, including those the customer later cancelled.
+const VISIBLE_ORDER = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AND o.cancelled_at IS NULL)";
+const EARNING_ORDER = "status IN ('in_progress','ready','completed')";
+
 function normalizeBoolean(value) {
   return value === true || value === 'true' || value === '1' || value === 1;
 }
@@ -91,7 +108,7 @@ router.post('/products',
     body('name').trim().notEmpty().withMessage('Name is required').bail().isLength({ min: 2 }).withMessage('Name must be at least 2 characters'),
     body('price').notEmpty().withMessage('Price is required').bail().isFloat({ gt: 0 }).withMessage('Price must be a positive number'),
     body('quantity').optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage('Quantity must be a non-negative integer'),
-    body('discount').notEmpty().withMessage('Discount is required').bail().isFloat({ min: 0 }).withMessage('Discount must be a non-negative number'),
+    body('discount').optional({ checkFalsy: true }).isFloat({ min: 0, max: 95 }).withMessage('Discount must be between 0 and 95 percent'),
     body('is_premium').optional().isBoolean(),
     body('enable_today').optional().isBoolean(),
     body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
@@ -111,15 +128,20 @@ router.post('/products',
       }
 
       const { image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today } = req.body;
+      const windowError = pickupWindowError(pickup_start_time, pickup_end_time);
+      if (windowError || (image_url && !isImageUrl(image_url))) {
+        removeUploadedFile(req.file);
+        return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
+      }
       const resolvedImageUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || null);
       const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount, normalizeBoolean(is_premium) ? 1 : 0, pickup_start_time || null, pickup_end_time || null, normalizeBoolean(enable_today) ? 1 : 0];
+      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
         removeUploadedFile(req.file);
         return res.status(500).json({ success: false, error: result.error });
       }
-      const productResult = await executeQuery('SELECT * FROM products WHERE id = LAST_INSERT_ID()');
+      const productResult = await executeQuery('SELECT * FROM products WHERE id = ?', [result.data.insertId]);
       res.status(201).json({ success: true, data: productResult.data[0] });
     } catch (error) {
       removeUploadedFile(req.file);
@@ -135,7 +157,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
   body('name').optional().isString().trim().isLength({ min: 2 }),
   body('price').optional().isFloat({ gt: 0 }),
   body('quantity').optional().isInt({ min: 0 }),
-  body('discount').optional({ checkFalsy: true, nullable: true }).isFloat({ min: 0 }),
+  body('discount').optional({ checkFalsy: true, nullable: true }).isFloat({ min: 0, max: 95 }).withMessage('Discount must be between 0 and 95 percent'),
   body('is_premium').optional().isBoolean(),
   body('enable_today').optional().isBoolean(),
   body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
@@ -158,12 +180,20 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
+    const windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    if (windowError || (req.body.image_url && !isImageUrl(req.body.image_url))) {
+      removeUploadedFile(req.file);
+      return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
+    }
     const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today'];
     const updates = []; const params = [];
     fields.forEach(f => {
       if(req.body[f] !== undefined) {
         updates.push(`${f} = ?`);
-        params.push(f === 'is_premium' || f === 'enable_today' ? (normalizeBoolean(req.body[f]) ? 1 : 0) : req.body[f]);
+        if (f === 'is_premium' || f === 'enable_today') params.push(normalizeBoolean(req.body[f]) ? 1 : 0);
+        else if (f === 'pickup_start_time' || f === 'pickup_end_time') params.push(toDate(req.body[f]));
+        else if (f === 'discount') params.push(req.body[f] || 0);
+        else params.push(req.body[f]);
       }
     });
     let nextImageUrl;
@@ -227,11 +257,11 @@ router.get('/catalog', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId; const filter = (req.query.filter || 'all').toLowerCase();
     const productsResult = await executeQuery('SELECT id, image_url, name, description, price, discount, quantity, is_premium, enable_today, created_at FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
-    const boxesResult = await executeQuery('SELECT id, title, price, quantity, created_at FROM mystery_boxes WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
+    const boxesResult = await executeQuery('SELECT id, title, description, image_url, price, original_price, quantity, is_active, pickup_start_time, pickup_end_time, created_at FROM mystery_boxes WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     if(!productsResult.success || !boxesResult.success) return res.status(500).json({ success:false, error:'Failed to load catalog' });
     let items = [];
     items.push(...productsResult.data.map(p => ({ id:p.id, image_url:p.image_url, name:p.name, description:p.description, price:p.price, discount:p.discount, quantity:p.quantity, is_premium: !!p.is_premium, enable_today: !!p.enable_today, type:'product', created_at:p.created_at })));
-    items.push(...boxesResult.data.map(b => ({ id:b.id, title:b.title, price:b.price, quantity:b.quantity, type:'mystery_box', created_at:b.created_at })));
+    items.push(...boxesResult.data.map(b => ({ ...b, is_active: !!b.is_active, type:'mystery_box' })));
     if(filter === 'mystery') items = items.filter(i => i.type === 'mystery_box');
     else if(filter === 'premium') items = items.filter(i => i.type === 'product' && i.is_premium);
     else if(filter === 'discounted') items = items.filter(i => i.type === 'product' && Number(i.discount) > 0);
@@ -246,28 +276,40 @@ router.get('/catalog', requireVendor, async (req, res) => {
 router.post('/mystery-boxes',
   requireVendor,
   [
-    body('product_ids').isArray({ min: 1 }).withMessage('product_ids must be non-empty array'),
-    body('price').isFloat({ gt: 0 }),
-    body('quantity').optional().isInt({ min: 0 }),
-    body('pickup_start_time').optional().isISO8601(),
-    body('pickup_end_time').optional().isISO8601()
+    body('product_ids').isArray({ min: 1 }).withMessage('Choose at least one product for the box'),
+    body('title').optional({ checkFalsy: true }).trim().isLength({ max: 200 }).withMessage('Title is too long'),
+    body('description').trim().notEmpty().withMessage('Add a short description').bail().isLength({ max: 500 }).withMessage('Description is too long'),
+    body('price').isFloat({ gt: 0 }).withMessage('Price must be more than 0'),
+    body('original_price').isFloat({ gt: 0 }).withMessage('Original value must be more than 0'),
+    body('quantity').isInt({ min: 1 }).withMessage('Quantity must be at least 1'),
+    body('pickup_start_time').isISO8601().withMessage('Pickup start is required'),
+    body('pickup_end_time').isISO8601().withMessage('Pickup end is required'),
+    body('image_url').optional({ checkFalsy: true }).custom(isImageUrl).withMessage('Image URL must start with http:// or https://')
   ],
   async (req, res) => {
     try {
       const vendorId = req.session.userId;
       const errors = validationResult(req);
-      if (!errors.isEmpty()) return res.status(400).json({ success: false, error: 'Validation failed', details: errors.array() });
-      const { title, product_ids, price, quantity, pickup_start_time, pickup_end_time } = req.body;
+      if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg, details: errors.array() });
+      const { title, description, product_ids, price, original_price, quantity, pickup_start_time, pickup_end_time, image_url } = req.body;
+      const windowError = pickupWindowError(pickup_start_time, pickup_end_time)
+        || (new Date(pickup_end_time) <= new Date() ? 'Pickup end must be in the future' : null)
+        || (Number(price) >= Number(original_price) ? 'Box price must be lower than its original value' : null);
+      if (windowError) return res.status(400).json({ success: false, error: windowError });
+
+      const items = product_ids.map(p => ({ id: Number(p && p.id !== undefined ? p.id : p), quantity: Number(p && p.quantity) || 1 }));
+      const ids = [...new Set(items.map(i => i.id))];
+      const owned = await executeQuery(`SELECT id FROM products WHERE vendor_id = ? AND id IN (${ids.map(() => '?').join(',')})`, [vendorId, ...ids]);
+      if (!owned.success || owned.data.length !== ids.length) return res.status(400).json({ success: false, error: 'Choose products from your own catalog' });
 
       const connection = await pool.getConnection();
       try {
         await connection.beginTransaction();
-        const [boxInsert] = await connection.execute(`INSERT INTO mystery_boxes (vendor_id, title, price, quantity, pickup_start_time, pickup_end_time) VALUES (?, ?, ?, ?, ?, ?)`, [vendorId, title || null, price, quantity != null ? quantity : 0, pickup_start_time || null, pickup_end_time || null]);
+        const [boxInsert] = await connection.execute(`INSERT INTO mystery_boxes (vendor_id, title, description, price, original_price, quantity, pickup_start_time, pickup_end_time, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, [vendorId, title || null, description, price, original_price, quantity, toDate(pickup_start_time), toDate(pickup_end_time), image_url || null]);
         const boxId = boxInsert.insertId;
         if (!boxId) throw new Error('Failed to insert mystery box');
-        const items = product_ids.map(p => [boxId, p.id || p, p.quantity != null ? p.quantity : 1]);
         const placeholders = items.map(() => '(?,?,?)').join(',');
-        await connection.execute(`INSERT INTO mystery_box_items (mystery_box_id, product_id, quantity) VALUES ${placeholders}`, items.flat());
+        await connection.execute(`INSERT INTO mystery_box_items (mystery_box_id, product_id, quantity) VALUES ${placeholders}`, items.flatMap(i => [boxId, i.id, i.quantity]));
         const fetchQuery = `SELECT mb.*, GROUP_CONCAT(p.name) AS product_names FROM mystery_boxes mb LEFT JOIN mystery_box_items mbi ON mb.id = mbi.mystery_box_id LEFT JOIN products p ON mbi.product_id = p.id WHERE mb.id = ? GROUP BY mb.id`;
         const [rows] = await connection.execute(fetchQuery, [boxId]);
         await connection.commit();
@@ -285,6 +327,51 @@ router.post('/mystery-boxes',
     }
   }
 );
+
+// Turn all of the vendor's mystery boxes on or off
+router.get('/mystery-boxes/status', requireVendor, async (req, res) => {
+  const result = await executeQuery('SELECT accepts_mystery_boxes FROM vendors WHERE id = ?', [req.session.userId]);
+  if (!result.success || !result.data.length) return res.status(500).json({ success: false, error: 'Failed to load status' });
+  res.json({ success: true, enabled: !!result.data[0].accepts_mystery_boxes });
+});
+
+router.put('/mystery-boxes/status', requireVendor, async (req, res) => {
+  if (typeof req.body.enabled !== 'boolean') return res.status(400).json({ success: false, error: 'enabled must be true or false' });
+  const result = await executeQuery('UPDATE vendors SET accepts_mystery_boxes = ? WHERE id = ?', [req.body.enabled ? 1 : 0, req.session.userId]);
+  if (!result.success) return res.status(500).json({ success: false, error: 'Failed to update status' });
+  res.json({ success: true, enabled: req.body.enabled });
+});
+
+// Pause, resume or restock one mystery box
+router.put('/mystery-boxes/:id', requireVendor, [
+  body('is_active').optional().isBoolean({ strict: true }),
+  body('quantity').optional().isInt({ min: 0 })
+], async (req, res) => {
+  if (!validationResult(req).isEmpty()) return res.status(400).json({ success: false, error: 'Validation failed' });
+  const updates = []; const params = [];
+  if (req.body.is_active !== undefined) { updates.push('is_active = ?'); params.push(req.body.is_active ? 1 : 0); }
+  if (req.body.quantity !== undefined) { updates.push('quantity = ?'); params.push(Number(req.body.quantity)); }
+  if (!updates.length) return res.status(400).json({ success: false, error: 'Nothing to update' });
+  const result = await executeQuery(`UPDATE mystery_boxes SET ${updates.join(', ')} WHERE id = ? AND vendor_id = ?`, [...params, req.params.id, req.session.userId]);
+  if (!result.success) return res.status(500).json({ success: false, error: 'Failed to update mystery box' });
+  if (!result.data.affectedRows) return res.status(404).json({ success: false, error: 'Mystery box not found' });
+  res.json({ success: true });
+});
+
+// Vendor notifications (new orders, cancellations, low stock)
+router.get('/notifications', requireVendor, async (req, res) => {
+  try {
+    res.json({ success: true, notifications: await listNotifications('vendor', req.session.userId) });
+  } catch (error) {
+    logger.error('Vendor notifications error', error);
+    res.status(500).json({ success: false, error: 'Failed to load notifications' });
+  }
+});
+
+router.post('/notifications/read', requireVendor, async (req, res) => {
+  await markAllRead('vendor', req.session.userId);
+  res.json({ success: true });
+});
 
 // List mystery boxes
 router.get('/mystery-boxes', requireVendor, async (req, res) => {
@@ -304,8 +391,11 @@ router.get('/mystery-boxes', requireVendor, async (req, res) => {
 router.get('/dashboard/metrics', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId;
+    // "Today" starts at the vendor's own midnight, which the browser sends.
+    const since = new Date(req.query.since);
+    const startOfDay = Number.isNaN(since.getTime()) ? new Date(new Date().setUTCHours(0, 0, 0, 0)) : since;
     const [today, ready, completed] = await Promise.all([
-      executeQuery('SELECT COUNT(*) AS count FROM orders WHERE vendor_id = ? AND DATE(created_at) = CURDATE()', [vendorId]),
+      executeQuery(`SELECT COUNT(*) AS count FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER} AND created_at >= ?`, [vendorId, startOfDay]),
       executeQuery("SELECT COUNT(*) AS count FROM orders WHERE vendor_id = ? AND status = 'ready'", [vendorId]),
       executeQuery("SELECT COUNT(*) AS count FROM orders WHERE vendor_id = ? AND status = 'completed'", [vendorId])
     ]);
@@ -324,8 +414,8 @@ router.get('/orders', requireVendor, async (req, res) => {
     const rawLimit = parseInt(req.query.limit, 10);
     const safeLimit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 20;
     // Inline limit to avoid prepared statement issues with LIMIT ? on some MySQL versions
-    const ordersQuery = `SELECT o.id, o.price, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
-      CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END AS item_title,
+    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
+      COALESCE(o.item_name, CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END) AS item_title,
       CASE WHEN o.order_type = 'mystery_box' THEN (
         SELECT GROUP_CONCAT(DISTINCT prod.name SEPARATOR ', ')
         FROM mystery_box_items mbi2 JOIN products prod ON prod.id = mbi2.product_id
@@ -334,7 +424,7 @@ router.get('/orders', requireVendor, async (req, res) => {
       FROM orders o
       LEFT JOIN mystery_boxes mb ON o.mystery_box_id = mb.id
       LEFT JOIN products p ON o.product_id = p.id
-      WHERE o.vendor_id = ?
+      WHERE o.vendor_id = ? AND ${VISIBLE_ORDER}
       ORDER BY o.created_at DESC
       LIMIT ${safeLimit}`;
     const result = await executeQuery(ordersQuery, [vendorId]);
@@ -352,10 +442,14 @@ router.put('/orders/:id/status', requireVendor, async (req, res) => {
     const vendorId = req.session.userId; const orderId = req.params.id; const { status } = req.body;
     const allowed = ['in_progress', 'ready', 'completed'];
     if (!allowed.includes(status)) return res.status(400).json({ success: false, error: 'Invalid status value' });
-    const verifyResult = await executeQuery('SELECT id FROM orders WHERE id = ? AND vendor_id = ?', [orderId, vendorId]);
+    const verifyResult = await executeQuery('SELECT id, user_id, status FROM orders WHERE id = ? AND vendor_id = ?', [orderId, vendorId]);
     if (!verifyResult.success || verifyResult.data.length === 0) return res.status(404).json({ success: false, error: 'Order not found' });
-    const updateResult = await executeQuery('UPDATE orders SET status = ? WHERE id = ?', [status, orderId]);
+    const updateResult = await executeQuery(`UPDATE orders SET status = ? WHERE id = ? AND ${EARNING_ORDER}`, [status, orderId]);
     if (!updateResult.success) return res.status(500).json({ success: false, error: updateResult.error });
+    if (!updateResult.data.affectedRows) return res.status(409).json({ success: false, error: 'This order was cancelled' });
+    if (status === 'ready' && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'ready') {
+      await notify('customer', verifyResult.data[0].user_id, { title: `Order #${orderId} is ready for pickup`, link: '/my-orders' });
+    }
     res.json({ success: true, data: { id: orderId, status } });
   } catch (error) {
     logger.error('Update order status error', error);
@@ -479,11 +573,11 @@ router.get('/scheduled-offers', requireVendor, async (req, res) => {
 router.get('/account/summary', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId;
-    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact FROM vendors WHERE id = ?', [vendorId]);
+    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact, business_type, logo_url, lat, lng, closing_time FROM vendors WHERE id = ?', [vendorId]);
     if(!vendorInfo.success || vendorInfo.data.length === 0) return res.status(404).json({ success:false, error:'Vendor not found' });
     const [totalOrders, monthlyEarnings, pendingOrders] = await Promise.all([
-      executeQuery('SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ?', [vendorId]),
-      executeQuery('SELECT COALESCE(SUM(price),0) AS s FROM orders WHERE vendor_id = ? AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())', [vendorId]),
+      executeQuery(`SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER}`, [vendorId]),
+      executeQuery(`SELECT COALESCE(SUM(price),0) AS s FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER} AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())`, [vendorId]),
       executeQuery("SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND status = 'in_progress'", [vendorId])
     ]);
     if(!totalOrders.success || !monthlyEarnings.success || !pendingOrders.success) return res.status(500).json({ success:false, error:'Failed to compute stats' });
@@ -492,6 +586,27 @@ router.get('/account/summary', requireVendor, async (req, res) => {
     logger.error('Account summary error', err);
     res.status(500).json({ success:false, error:'Failed to load account summary' });
   }
+});
+
+// Update what customers see about the store
+router.put('/account', requireVendor, [
+  body('location').trim().notEmpty().withMessage('Address is required').isLength({ max: 200 }),
+  body('business_contact').trim().notEmpty().withMessage('Phone is required').isLength({ max: 20 }).withMessage('Phone is too long'),
+  body('business_type').isIn(['restaurant', 'grocery']).withMessage('Choose restaurant or grocery'),
+  body('closing_time').optional({ checkFalsy: true }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Closing time is not valid'),
+  body('logo_url').optional({ checkFalsy: true }).custom(isImageUrl).withMessage('Logo URL must start with http:// or https://'),
+  body('lat').optional({ checkFalsy: true }).isFloat({ min: -90, max: 90 }).withMessage('Latitude is not valid'),
+  body('lng').optional({ checkFalsy: true }).isFloat({ min: -180, max: 180 }).withMessage('Longitude is not valid')
+], async (req, res) => {
+  const errors = validationResult(req);
+  if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg });
+  const { location, business_contact, business_type, closing_time, logo_url, lat, lng } = req.body;
+  const hasPoint = lat !== undefined && lat !== null && lat !== '' && lng !== undefined && lng !== null && lng !== '';
+  const result = await executeQuery(
+    'UPDATE vendors SET location = ?, business_contact = ?, business_type = ?, closing_time = ?, logo_url = ?, lat = ?, lng = ? WHERE id = ?',
+    [location, business_contact, business_type, closing_time || null, logo_url || null, hasPoint ? lat : null, hasPoint ? lng : null, req.session.userId]);
+  if (!result.success) return res.status(500).json({ success: false, error: 'Failed to save' });
+  res.json({ success: true });
 });
 
 module.exports = { router, requireVendor };

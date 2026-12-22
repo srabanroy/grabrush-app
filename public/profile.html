@@ -40,11 +40,12 @@
     <div class="favorites-grid" id="favoritesGrid"></div>
     <div id="favoritesEmpty" class="profile-subtitle" style="display:none;">No favorites yet.</div>
 
-    <div class="section-title">Recent Orders</div>
+    <div class="section-title">Recent Orders <a href="/my-orders" style="font-size:14px;color:#2e7d32">See all</a></div>
     <div class="orders-list" id="ordersList"></div>
     <div id="ordersEmpty" class="profile-subtitle" style="display:none;">No recent orders.</div>
   </div>
 
+  <script src="/common.js"></script>
   <script>
     async function loadProfile() {
       const res = await fetch('/api/profile-data');
@@ -59,8 +60,8 @@
       if (Array.isArray(data.favorites) && data.favorites.length) {
         favoritesGrid.innerHTML = data.favorites.map(fav => `
           <div class="fav-card">
-            <div class="fav-title">${fav.name}</div>
-            <div class="fav-meta">${fav.type || 'Vendor'} • ${fav.lat ? fav.lat.toFixed(2) : ''} ${fav.lng ? fav.lng.toFixed(2) : ''}</div>
+            <div class="fav-title"><a href="/vendor-profile?${fav.id ? `id=${Number(fav.id)}` : `name=${encodeURIComponent(fav.name)}`}">${GR.esc(fav.name)}</a></div>
+            <div class="fav-meta">${fav.type === 'grocery' ? 'Grocery' : 'Restaurant'}</div>
           </div>
         `).join('');
       } else {
@@ -74,7 +75,7 @@
           <div class="order-row">
             <div class="order-left">
               <div class="order-id">Order #${order.id}</div>
-              <div class="order-meta">${new Date(order.created_at).toLocaleDateString()} • ${order.status || 'placed'}</div>
+              <div class="order-meta">${new Date(order.created_at).toLocaleDateString()} • ${String(order.status || 'placed').replace('_', ' ')}</div>
             </div>
             <div class="order-right">$${Number(order.price || 0).toFixed(2)}</div>
           </div>

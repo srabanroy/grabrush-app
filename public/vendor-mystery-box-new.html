@@ -15,11 +15,13 @@
     .product-card img { width:100%; height:120px; object-fit:cover; border-radius:6px; }
     .product-name { font-weight:600; margin:8px 0 4px; }
     .select-row { display:flex; align-items:center; justify-content:space-between; margin-top:8px; }
-    input[type=text], input[type=number], input[type=datetime-local] { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #ccc; font-size:14px; }
+    input[type=text], input[type=url], select, textarea, input[type=number], input[type=datetime-local] { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #ccc; font-size:14px; }
     label { font-weight:600; font-size:14px; display:flex; flex-direction:column; gap:6px; }
     form { display:flex; flex-direction:column; gap:16px; }
     .btn { background:#1976d2; color:#fff; border:none; padding:12px 22px; border-radius:8px; font-weight:600; cursor:pointer; }
     .btn.primary { background:#4CAF50; }
+    .price-preview { background:#e8f5e9; border-radius:8px; padding:10px 12px; font-size:14px; }
+    @media (max-width: 760px) { .layout { grid-template-columns:1fr; } .container { margin:0; padding:20px 16px 100px; border-radius:0; } }
     .actions { display:flex; gap:12px; margin-bottom:20px; }
     .chosen-list { background:#fff; border:1px solid #ddd; border-radius:8px; padding:12px; max-height:240px; overflow-y:auto; }
     .chosen-item { font-size:13px; display:flex; justify-content:space-between; border-bottom:1px solid #eee; padding:6px 0; }
@@ -41,19 +43,37 @@
       <div class="form-panel">
         <form id="boxForm">
           <label>Title
-            <input type="text" name="title" placeholder="Optional title" />
+            <input type="text" name="title" maxlength="200" placeholder="Mystery Box" />
           </label>
-          <label>Price (USD)*
-            <input type="number" step="0.01" min="0" name="price" required />
+          <label>Description*
+            <select id="descriptionTemplate" aria-label="Description template">
+              <option value="">Write my own</option>
+              <option>A surprise mix of today's freshly baked goods.</option>
+              <option>A chef's selection of today's meals, enough for one person.</option>
+              <option>A chef's selection of today's meals, enough for two people.</option>
+              <option>A mix of fresh fruit, vegetables and pantry items.</option>
+              <option>A surprise selection of desserts and sweet treats.</option>
+            </select>
+            <textarea name="description" rows="3" maxlength="500" required placeholder="What might customers find inside?"></textarea>
           </label>
-          <label>Quantity
-            <input type="number" min="0" name="quantity" value="0" />
+          <label>Original value (USD)*
+            <input type="number" step="0.01" min="0.01" name="original_price" required />
           </label>
-          <label>Pickup Start
-            <input type="datetime-local" name="pickup_start_time" />
+          <label>Box price (USD)*
+            <input type="number" step="0.01" min="0.01" name="price" required />
           </label>
-          <label>Pickup End
-            <input type="datetime-local" name="pickup_end_time" />
+          <div class="price-preview" id="pricePreview" role="status">Enter both prices to see what customers will see.</div>
+          <label>Number of boxes*
+            <input type="number" min="1" name="quantity" value="5" required />
+          </label>
+          <label>Pickup starts*
+            <input type="datetime-local" name="pickup_start_time" required />
+          </label>
+          <label>Pickup ends*
+            <input type="datetime-local" name="pickup_end_time" required />
+          </label>
+          <label>Photo URL
+            <input type="url" name="image_url" placeholder="https://..." />
           </label>
           <div>
             <div style="font-weight:600; margin-bottom:6px;">Chosen Items</div>
@@ -66,14 +86,18 @@
     </div>
   </div>
 
+  <script src="/common.js"></script>
   <script>
+    const { esc } = GR;
+    const form = document.getElementById('boxForm');
+    let suggestedValue = '';
     const chosen = [];
     function renderChosen(){
       const list = document.getElementById('chosenList'); list.innerHTML='';
       if(chosen.length===0){ list.innerHTML='<div style="color:#777;font-size:13px;">No items selected yet.</div>'; return; }
       chosen.forEach((c,i)=>{
         const div=document.createElement('div'); div.className='chosen-item';
-        div.innerHTML=`<span>${c.name} (x${c.quantity})</span><button class='remove-btn' data-index='${i}'>Remove</button>`;
+        div.innerHTML=`<span>${esc(c.name)} (x${c.quantity})</span><button class='remove-btn' data-index='${i}'>Remove</button>`;
         list.appendChild(div);
       });
     }
@@ -81,9 +105,10 @@
     async function loadProducts(){
       try{ const res = await fetch('/vendor/products'); const j=await res.json(); if(j.success){
         const grid=document.getElementById('productGrid'); grid.innerHTML='';
+        if(!j.data.length) grid.innerHTML='<p>Add a product first, then put it in a box. <a href="/vendor/products/new">Add product</a></p>';
         j.data.forEach(p=>{
           const card=document.createElement('div'); card.className='product-card';
-          card.innerHTML=`<img src='${p.image_url || 'https://via.placeholder.com/300x180?text=No+Image'}' alt='${p.name}'/><div class='product-name'>${p.name}</div><div class='product-meta'>Qty: ${p.quantity} | $${Number(p.price).toFixed(2)}</div><div class='select-row'><label style='flex:1;'>Qty<select data-id='${p.id}' class='qtySelect'>${[1,2,3,4,5].map(n=>`<option value='${n}'>${n}</option>`).join('')}</select></label><button class='btn' data-id='${p.id}' data-name='${p.name}'>Add</button></div>`;
+          card.innerHTML=`<img src='${GR.image(p.image_url)}' alt=''/><div class='product-name'>${esc(p.name)}</div><div class='product-meta'>Qty: ${p.quantity} | $${Number(p.price).toFixed(2)}</div><div class='select-row'><label style='flex:1;'>Qty<select data-id='${p.id}' class='qtySelect'>${[1,2,3,4,5].map(n=>`<option value='${n}'>${n}</option>`).join('')}</select></label><button class='btn' data-id='${p.id}' data-name='${esc(p.name)}' data-price='${Number(p.price)}'>Add</button></div>`;
           grid.appendChild(card);
         });
       }}catch(err){ console.error(err); }
@@ -96,14 +121,14 @@
         const qtySelect = e.target.parentElement.querySelector('.qtySelect');
         const qty = parseInt(qtySelect.value,10) || 1;
         const existing = chosen.find(c=>c.id===id);
-        if(existing){ existing.quantity += qty; } else { chosen.push({ id, name, quantity: qty }); }
-        renderChosen();
+        if(existing){ existing.quantity += qty; } else { chosen.push({ id, name, quantity: qty, price: Number(e.target.getAttribute('data-price')) }); }
+        renderChosen(); suggestValue();
       }
     });
 
     document.getElementById('chosenList').addEventListener('click',(e)=>{
       if(e.target.matches('button.remove-btn')){
-        const idx=parseInt(e.target.getAttribute('data-index'),10); chosen.splice(idx,1); renderChosen();
+        const idx=parseInt(e.target.getAttribute('data-index'),10); chosen.splice(idx,1); renderChosen(); suggestValue();
       }
     });
 
@@ -111,9 +136,28 @@
       e.preventDefault(); const status=document.getElementById('statusBox'); status.textContent='Submitting...';
       if(chosen.length===0){ status.style.color='red'; status.textContent='Select at least one product.'; return; }
       const fd = new FormData(e.target); const payload={}; fd.forEach((v,k)=>payload[k]=v);
+      payload.pickup_start_time = new Date(payload.pickup_start_time).toISOString();
+      payload.pickup_end_time = new Date(payload.pickup_end_time).toISOString();
       payload.product_ids = chosen.map(c=>({ id:c.id, quantity:c.quantity }));
-      try{ const res = await fetch('/vendor/mystery-boxes', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)}); const j=await res.json(); if(j.success){ status.style.color='green'; status.textContent='Mystery box created.'; chosen.length=0; renderChosen(); e.target.reset(); } else { status.style.color='red'; status.textContent=j.error || 'Failed.'; console.error(j); }}catch(err){ status.style.color='red'; status.textContent='Request failed.'; console.error(err); }
+      try{ const res = await fetch('/vendor/mystery-boxes', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)}); const j=await res.json(); if(j.success){ status.style.color='green'; status.innerHTML='Mystery box published. Customers can see it now. <a href="/vendor/products-page">See your products</a>'; chosen.length=0; renderChosen(); e.target.reset(); suggestedValue=''; showPreview(); } else { status.style.color='red'; status.textContent=j.error || 'Failed.'; console.error(j); }}catch(err){ status.style.color='red'; status.textContent='Request failed.'; console.error(err); }
     });
+
+    // Starts the original value at the total of what's inside. The vendor can change it.
+    function suggestValue(){
+      const total = chosen.reduce((sum,c)=>sum + c.price*c.quantity, 0).toFixed(2);
+      if(form.original_price.value === '' || form.original_price.value === suggestedValue){ form.original_price.value = Number(total) > 0 ? total : ''; }
+      suggestedValue = total;
+      showPreview();
+    }
+    function showPreview(){
+      const original = Number(form.original_price.value), price = Number(form.price.value);
+      const box = document.getElementById('pricePreview');
+      if(!original || !price){ box.textContent = 'Enter both prices to see what customers will see.'; return; }
+      if(price >= original){ box.textContent = 'The box price must be lower than its original value.'; return; }
+      box.innerHTML = `Customers see: <s>${GR.money(original)}</s> <strong>${GR.money(price)}</strong>, Save ${Math.round((1-price/original)*100)}%`;
+    }
+    form.addEventListener('input', showPreview);
+    document.getElementById('descriptionTemplate').addEventListener('change', e => { if(e.target.value) form.description.value = e.target.value; });
 
     loadProducts(); renderChosen();
   </script>

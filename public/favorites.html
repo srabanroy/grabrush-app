@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Grabush - My Favorites</title>
+    <title>GrabRush - My Favorites</title>
     <link rel="stylesheet" href="/style.css">
     <style>
         body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
@@ -137,6 +137,7 @@
         </nav>
     </div>
 
+    <script src="/common.js"></script>
     <script>
         let userFavorites = [];
         const favoritesHeaderText = document.getElementById('favorites-header-text');
@@ -182,7 +183,7 @@
                 }
             } catch (error) {
                 console.error('Error removing favorite:', error);
-                alert('Error removing favorite. Please try again.');
+                GR.toast('Error removing favorite. Please try again.', true);
             }
         }
         
@@ -201,48 +202,17 @@
             emptyState.style.display = 'none';
             
             favoritesList.innerHTML = userFavorites.map(store => {
-                // Get image based on store name
-                const storeImages = {
-                    'Fresh Market': 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=800&auto=format&fit=crop',
-                    'Green Grocers': 'https://images.unsplash.com/photo-1542838132-92c53300491e?q=80&w=800&auto=format&fit=crop',
-                    'Bella Vista Restaurant': 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=800&auto=format&fit=crop',
-                    'The Gourmet Kitchen': 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop',
-                    'City Market': 'https://images.unsplash.com/photo-1587132137056-bfbf0166836f?q=80&w=800&auto=format&fit=crop',
-                    'Seaside Bistro': 'https://images.unsplash.com/photo-1424847651672-bf20a4b0982b?q=80&w=800&auto=format&fit=crop',
-                    'Mountain View Cafe': 'https://images.unsplash.com/photo-1515669097368-22e68427d265?q=80&w=800&auto=format&fit=crop',
-                    'Downtown Diner': 'https://images.unsplash.com/photo-1559339352-11d035aa65de?q=80&w=800&auto=format&fit=crop',
-                    'Organic Foods': 'https://images.unsplash.com/photo-1542838132-92c53300491e?q=80&w=800&auto=format&fit=crop',
-                    'The Rustic Table': 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?q=80&w=800&auto=format&fit=crop',
-                    'Super Mart': 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=800&auto=format&fit=crop',
-                    'Food Express': 'https://images.unsplash.com/photo-1587132137056-bfbf0166836f?q=80&w=800&auto=format&fit=crop',
-                    'Corner Store': 'https://images.unsplash.com/photo-1542838132-92c53300491e?q=80&w=800&auto=format&fit=crop',
-                    'Pizza Palace': 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=800&auto=format&fit=crop',
-                    'Quick Bite': 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop',
-                    'Local Market': 'https://images.unsplash.com/photo-1587132137056-bfbf0166836f?q=80&w=800&auto=format&fit=crop',
-                    'Ruen Busaba': 'https://images.unsplash.com/photo-1551782450-17144efb9c50?q=80&w=800&auto=format&fit=crop',
-                    'Pizzaria': 'https://images.unsplash.com/photo-1513104890138-7c749659a591?q=80&w=800&auto=format&fit=crop',
-                    'Lonestar Steakhouse': 'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=800&auto=format&fit=crop',
-                    'Yum Cha District': 'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=800&auto=format&fit=crop'
-                };
-                
-                const defaultImage = store.type === 'restaurant' 
-                    ? 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=800&auto=format&fit=crop'
-                    : 'https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?q=80&w=800&auto=format&fit=crop';
-                
-                const storeImage = storeImages[store.name] || defaultImage;
-                
                 return `
                     <div class="favorite-card">
-                        <img src="${storeImage}" alt="${store.name}" class="favorite-card-image" loading="lazy">
                         <div class="favorite-card-content">
-                            <span class="remove-favorite" onclick="removeFavorite('${store.name.replace(/'/g, "\\'")}')" title="Remove from favorites">❤️</span>
-                            <span class="store-type ${store.type}">${store.type === 'restaurant' ? '🍽️ Restaurant' : '🛒 Grocery'}</span>
-                            <h4>${store.name}</h4>
-                            ${store.lat && store.lng ? `<div class="store-distance">📍 Location: ${store.lat.toFixed(4)}, ${store.lng.toFixed(4)}</div>` : ''}
+                            <button type="button" class="remove-favorite" data-name="${GR.esc(store.name)}" aria-label="Remove ${GR.esc(store.name)} from favorites">♥</button>
+                            <h4><a href="/vendor-profile?${store.id ? `id=${Number(store.id)}` : `name=${encodeURIComponent(store.name)}`}">${GR.esc(store.name)}</a></h4>
+                            <span class="store-type ${store.type === 'grocery' ? 'grocery' : 'restaurant'}">${store.type === 'grocery' ? 'Grocery' : 'Restaurant'}</span>
                         </div>
                     </div>
                 `;
             }).join('');
+            favoritesList.querySelectorAll('.remove-favorite').forEach(b => b.addEventListener('click', () => removeFavorite(b.dataset.name)));
         }
         
         // Load on page load

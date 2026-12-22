@@ -455,6 +455,14 @@
             color: #fff;
             margin-bottom: 12px;
         }
+        .item-problem { color: #ffb74d; font-size: 12px; margin-top: 4px; }
+        .item-pickup { color: #bbb; font-size: 12px; margin-top: 4px; line-height: 1.5; }
+        .policy-check { display: flex; gap: 10px; align-items: flex-start; margin-top: 16px; color: #fff; font-size: 14px; line-height: 1.4; cursor: pointer; }
+        .policy-check input { width: 20px; height: 20px; flex: none; accent-color: #4CAF50; }
+        .cart-message { margin: 12px 16px; padding: 12px 14px; border-radius: 10px; background: #4e342e; color: #fff; font-size: 14px; }
+        .confirm-button:disabled { background: #555; color: #bbb; cursor: not-allowed; }
+        .confirm-button:focus-visible, .qty-btn:focus-visible, .remove-item-btn:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+        .empty-cart a { color: #4CAF50; font-weight: 600; }
     </style>
 </head>
 <body>
@@ -471,8 +479,7 @@
             </div>
         </div>
         
-        <div class="order-id" id="orderId">Order ID #1311</div>
-        
+                
         <div id="cartContent">
             <!-- Cart content will be loaded here -->
         </div>
@@ -506,6 +513,7 @@
         </nav>
     </div>
 
+    <script src="/common.js"></script>
     <script src="/cart.js"></script>
 </body>
 </html>

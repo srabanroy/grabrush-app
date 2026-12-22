@@ -1,21 +1,19 @@
 const express = require('express');
 const path = require('path');
-const bcrypt = require('bcryptjs');
 const session = require('express-session');
-const crypto = require('crypto');
-const nodemailer = require('nodemailer');
 require('dotenv').config();
 const { testConnection, executeQuery, closeConnection } = require('./database');
+const { stripeWebhook } = require('./src/customerRoutes');
+const { sweep } = require('./src/orders');
 const rateLimit = require('express-rate-limit');
 // Modular routers & shared logger
-const authRoutes = require('./src/authRoutes');
-const { router: vendorRoutes } = require('./src/vendorRoutes');
 const logger = require('./src/logger');
 
 const app = express();
 const PORT = process.env.PORT || 9000;
 
 // Middleware
+app.post('/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
 app.use(express.static('public'));
@@ -30,25 +28,14 @@ app.use(session({
 
 // Rate limiters (kept central)
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { success: false, error: 'Too many login attempts. Please try again later.' } });
-const vendorApiLimiter = rateLimit({ windowMs: 60 * 1000, max: 60, message: { success: false, error: 'Rate limit exceeded. Slow down.' } });
+const vendorApiLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, message: { success: false, error: 'Rate limit exceeded. Slow down.' } });
 app.use('/login', loginLimiter);
 app.use('/vendor', vendorApiLimiter);
-
-// Email configuration function (using Gmail as example)
-const createTransporter = () => {
-  return nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-      user: process.env.EMAIL_USER || 'your-email@gmail.com',  // Replace with your Gmail
-      pass: process.env.EMAIL_PASS || 'your-app-password'      // Replace with your App Password
-    }
-  });
-};
 
 // Serve the login page
 app.get('/', (req, res) => {
   if (req.session.userId) {
-    return res.redirect('/food-photos');
+    return res.redirect(req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
   }
   res.sendFile(path.join(__dirname, 'public', 'login.html'));
 });
@@ -95,8 +82,7 @@ app.get('/users', async (req, res) => {
 
 // Start server
 const { initDatabase } = require('./src/bootstrap');
-app.listen(PORT, async () => {
-  logger.info(`Server running on http://localhost:${PORT}`);
+async function start() {
   const isConnected = await testConnection();
   if (!isConnected) {
     logger.error('Database connection failed. Please check configuration.');
@@ -104,11 +90,22 @@ app.listen(PORT, async () => {
   }
   logger.info('Database connected successfully');
   await initDatabase();
-});
+  // Releases unpaid checkouts and retries failed refunds.
+  setInterval(sweep, 60 * 1000).unref();
+}
 
-// Graceful shutdown
-process.on('SIGINT', async () => {
-  console.log('\n🛑 Shutting down server...');
-  await closeConnection();
-  process.exit(0);
-});
+if (require.main === module) {
+  app.listen(PORT, () => {
+    logger.info(`Server running on http://localhost:${PORT}`);
+    start();
+  });
+
+  // Graceful shutdown
+  process.on('SIGINT', async () => {
+    console.log('\n🛑 Shutting down server...');
+    await closeConnection();
+    process.exit(0);
+  });
+}
+
+module.exports = { app };

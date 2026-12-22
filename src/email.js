@@ -1,6 +1,18 @@
 const nodemailer = require('nodemailer');
+const logger = require('./logger');
+const config = require('./config');
 
+// EMAIL_TRANSPORT=log writes emails to the log instead of sending them (for tests and local runs).
 function createTransporter() {
+  if (process.env.EMAIL_TRANSPORT === 'log') {
+    const transport = nodemailer.createTransport({ jsonTransport: true });
+    const send = transport.sendMail.bind(transport);
+    transport.sendMail = async options => {
+      logger.info(`Email not sent (log mode): "${options.subject}" to ${options.to}`);
+      return send(options);
+    };
+    return transport;
+  }
   return nodemailer.createTransport({
     service: 'gmail',
     auth: {
@@ -11,10 +23,44 @@ function createTransporter() {
 }
 
 function buildVerificationLink(token, email) {
-  const baseUrl = process.env.NODE_ENV === 'production'
-    ? 'https://grabrush.shop'
-    : `http://localhost:${process.env.PORT || 9000}`;
-  return `${baseUrl}/register?token=${token}&email=${encodeURIComponent(email)}`;
+  return `${config.baseUrl()}/register?token=${token}&email=${encodeURIComponent(email)}`;
 }
 
-module.exports = { createTransporter, buildVerificationLink };
+const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+
+function formatWindow(start, end, timeZone) {
+  const options = { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: timeZone || 'UTC', timeZoneName: 'short' };
+  const format = new Intl.DateTimeFormat('en-US', options);
+  if (start && end) return format.formatRange(new Date(start), new Date(end));
+  return end ? `before ${format.format(new Date(end))}` : '';
+}
+
+async function send(to, subject, html) {
+  await createTransporter().sendMail({ from: process.env.EMAIL_USER || 'your-email@gmail.com', to, subject, html });
+}
+
+async function sendOrderConfirmation(checkout) {
+  if (!checkout.email) return;
+  const orders = checkout.orders.map(o => `
+    <h3 style="margin:16px 0 4px">Order #${o.id}: ${o.quantity} x ${escapeHtml(o.name)}</h3>
+    <p style="margin:0">${escapeHtml(o.vendorName)}<br>${escapeHtml(o.pickupLocation)}<br>
+    Pick up: <strong>${escapeHtml(formatWindow(o.pickupStart, o.pickupEnd, checkout.timeZone))}</strong><br>
+    $${o.price.toFixed(2)}</p>`).join('');
+  await send(checkout.email, 'Your GrabRush order is confirmed', `
+    <h2>Order confirmed</h2><p>Show the order number at the counter.</p>${orders}
+    <p>Total paid: <strong>$${checkout.total.toFixed(2)}</strong></p>
+    <p><strong>${escapeHtml(checkout.latePickupPolicy)}</strong></p>
+    <p><a href="${config.baseUrl()}/my-orders">See your orders</a></p>`);
+}
+
+async function sendCancellation(email, order) {
+  if (!email) return;
+  const refund = order.refundStatus === 'refunded'
+    ? `Your refund of $${order.refundAmount.toFixed(2)} has been started. Banks usually take 5 to 10 business days to show it.`
+    : `Your refund of $${order.refundAmount.toFixed(2)} is being processed.`;
+  await send(email, `GrabRush order #${order.id} cancelled`,
+    `<h2>Order #${order.id} is cancelled</h2><p>${order.quantity} x ${escapeHtml(order.name)} from ${escapeHtml(order.vendorName)}</p><p>${refund}</p>`);
+}
+
+module.exports = { createTransporter, buildVerificationLink, sendOrderConfirmation, sendCancellation };

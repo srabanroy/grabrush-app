@@ -52,15 +52,16 @@
           <option value="deals">Deals</option>
         </select>
       </label>
-      <label>Quantity
-        <input type="number" name="quantity" min="0" value="0" />
+      <label>Quantity*
+        <input type="number" name="quantity" min="1" value="1" required />
       </label>
       <label>Price (USD)*
         <input type="number" name="price" step="0.01" min="0" required />
       </label>
-      <label>Discount*
-        <input type="number" name="discount" step="0.01" min="0" required />
+      <label>Discount (% off)
+        <input type="number" name="discount" step="0.01" min="0" max="95" value="0" />
       </label>
+      <div class="hint" id="pricePreview" role="status"></div>
       <div class="row-2">
         <label>Pickup Starts
           <input type="datetime-local" name="pickup_start_time" />
@@ -75,7 +76,7 @@
           <option value="true">Yes</option>
         </select>
       </label>
-      <label>Enable today?
+      <label>Show as Dish of the day?
         <select name="enable_today">
           <option value="false" selected>No</option>
           <option value="true">Yes</option>
@@ -91,6 +92,7 @@
     </form>
   </div>
 
+  <script src="/common.js"></script>
   <script>
     const imageUrlInput = document.querySelector('input[name="image_url"]');
     const imageFileInput = document.getElementById('image_file');
@@ -121,6 +123,14 @@
     imageUrlInput.addEventListener('input', updatePreview);
     imageFileInput.addEventListener('change', updatePreview);
 
+    function showPrice(){
+      const price = Number(productForm.price.value), off = Number(productForm.discount.value) || 0;
+      document.getElementById('pricePreview').innerHTML = price > 0
+        ? (off > 0 ? `Customers see: <s>${GR.money(price)}</s> <strong>${GR.money(price*(1-off/100))}</strong>, Save ${Math.round(off)}%` : `Customers see: <strong>${GR.money(price)}</strong>`)
+        : '';
+    }
+    productForm.addEventListener('input', showPrice);
+
     document.getElementById('productForm').addEventListener('submit', async (e)=>{
       e.preventDefault();
       const status=document.getElementById('statusBox'); status.textContent='Saving...';
@@ -131,10 +141,11 @@
         return;
       }
       const payload=new FormData(e.target);
+      ['pickup_start_time','pickup_end_time'].forEach(k => { if(payload.get(k)) payload.set(k, new Date(payload.get(k)).toISOString()); });
       try {
         const res = await fetch('/vendor/products', { method:'POST', body: payload });
         const j=await res.json();
-        if(j.success){ status.style.color='green'; status.textContent='Created successfully.'; e.target.reset(); setPreview(''); }
+        if(j.success){ status.style.color='green'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); showPrice(); }
         else {
           const detailMessage = Array.isArray(j.details) && j.details.length ? j.details.map(detail => detail.message).join(' ') : '';
           status.style.color='red';

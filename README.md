@@ -448,3 +448,25 @@ scheduled_offers(id, vendor_id FK, product_id FK, offer_date DATE, offer_start_t
 
 ## License
 Proprietary - All rights reserved (adapt as needed).
+
+## Orders and payments
+
+Customers buy vendors' real mystery boxes and products. Prices and stock always come from the database.
+
+| Setting | What it does |
+| --- | --- |
+| `STRIPE_SECRET_KEY` | Turns on Stripe Checkout. Use a `sk_test_...` key locally; live keys are refused unless `NODE_ENV=production`. Without a key, orders are marked paid by a built-in test provider and no money moves. Production will not take orders without a key. |
+| `STRIPE_WEBHOOK_SECRET` | Lets Stripe confirm payments at `/stripe/webhook`. Optional: the app also checks with Stripe when the customer returns and once a minute after a payment expires. |
+| `PLATFORM_FEE`, `DELIVERY_FEE` | Fees in dollars. Default `1` and `0`, because orders are pickup only. |
+| `PUBLIC_URL` | Site address used in emails and payment links. |
+| `EMAIL_TRANSPORT=log` | Writes emails to the log and sends nothing. Use it for local work. |
+
+A product's discount is a percentage off its price. Dates are stored in UTC.
+
+## Tests
+
+The tests use a throwaway MySQL or MariaDB database whose name must end in `_test`. They delete its data. They never contact Stripe, Gmail or a map service.
+
+```
+TEST_DB_USER=root TEST_DB_PASSWORD=... TEST_DB_NAME=grabrush_test npm test
+```
