@@ -1,0 +1,22 @@
+# Hosts the demo on Render's free plan. Sample data only: payments and email are faked.
+services:
+  - type: web
+    name: grabrush-demo
+    runtime: docker
+    dockerfilePath: ./demo/Dockerfile
+    plan: free
+    region: virginia
+    autoDeployTrigger: "off"
+    healthCheckPath: /login
+    envVars:
+      - key: DEMO_HOSTED
+        value: "1"
+      - key: TRUST_PROXY
+        value: "1"
+      - key: SESSION_SECRET
+        generateValue: true
+      # Set these in Render. They are never written in this repository.
+      - key: DEMO_CUSTOMER_PASSWORD
+        sync: false
+      - key: DEMO_STAFF_PASSWORD
+        sync: false

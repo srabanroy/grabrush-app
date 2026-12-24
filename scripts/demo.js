@@ -1,18 +1,27 @@
 // Runs GrabRush on this computer with sample stores. Payments and email are faked, so nothing is charged or sent.
 // It only ever uses its own database, grabrush_demo, on this machine.
+// The hosted demo (demo/Dockerfile) sets DEMO_HOSTED=1 and brings its own passwords.
 //   npm run demo             start, adding the sample stores if they are missing
 //   npm run demo -- --reset  start again from fresh sample data
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 
 const HOUR = 60 * 60 * 1000;
-const PASSWORD = 'Pass1234';
-const port = process.env.DEMO_PORT || '9000';
+const hosted = process.env.DEMO_HOSTED === '1';
+const customerPassword = hosted ? process.env.DEMO_CUSTOMER_PASSWORD : 'Pass1234';
+const staffPassword = hosted ? process.env.DEMO_STAFF_PASSWORD : 'Pass1234';
+const port = (hosted && process.env.PORT) || process.env.DEMO_PORT || '9000';
+const url = (hosted && (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL)) || `http://localhost:${port}`;
+
+if (hosted && [customerPassword, staffPassword].some(p => !p || p.length < 10)) {
+  console.error('Set DEMO_CUSTOMER_PASSWORD and DEMO_STAFF_PASSWORD, at least 10 characters each.');
+  process.exit(1);
+}
 
 Object.assign(process.env, {
   NODE_ENV: 'development',
   PORT: port,
-  PUBLIC_URL: `http://localhost:${port}`,
+  PUBLIC_URL: url,
   EMAIL_TRANSPORT: 'log',
   STRIPE_SECRET_KEY: '',
   STRIPE_WEBHOOK_SECRET: '',
@@ -35,19 +44,20 @@ async function prepareDatabase() {
 async function addSampleData(pool) {
   const [existing] = await pool.query('SELECT id FROM vendors LIMIT 1');
   if (existing.length) return;
-  const hash = bcrypt.hashSync(PASSWORD, 8);
+  const customerHash = bcrypt.hashSync(customerPassword, 8);
+  const staffHash = bcrypt.hashSync(staffPassword, 8);
   const inHours = n => new Date(Date.now() + n * HOUR);
 
   await pool.query(
     `INSERT INTO users (name, email, password, street, city, zip, is_verified)
-     VALUES ('Casey Rivera', 'cust@test.local', ?, '100 Congress Ave', 'Austin, TX', '78701', TRUE)`, [hash]);
+     VALUES ('Casey Rivera', 'cust@test.local', ?, '100 Congress Ave', 'Austin, TX', '78701', TRUE)`, [customerHash]);
 
-  await pool.query("INSERT INTO staff (name, email, password, role, created_at) VALUES ('Demo Admin', 'admin@test.local', ?, 'admin', UTC_TIMESTAMP()), ('Demo Support', 'support@test.local', ?, 'support', UTC_TIMESTAMP())", [hash, hash]);
+  await pool.query("INSERT INTO staff (name, email, password, role, created_at) VALUES ('Demo Admin', 'admin@test.local', ?, 'admin', UTC_TIMESTAMP()), ('Demo Support', 'support@test.local', ?, 'support', UTC_TIMESTAMP())", [staffHash, staffHash]);
 
   // Stores have no map point, so they show up wherever the demo is opened.
   const store = async (email, name, type, address) => (await pool.query(
     `INSERT INTO vendors (business_name, email, password, location, business_contact, business_type, closing_time, is_verified, approved_at)
-     VALUES (?, ?, ?, ?, '512-555-0100', ?, '22:00', TRUE, UTC_TIMESTAMP())`, [name, email, hash, address, type]))[0].insertId;
+     VALUES (?, ?, ?, ?, '512-555-0100', ?, '22:00', TRUE, UTC_TIMESTAMP())`, [name, email, staffHash, address, type]))[0].insertId;
   const product = async (vendor, name, category, price, discount, premium, today) => (await pool.query(
     `INSERT INTO products (vendor_id, name, description, category, price, discount, quantity, is_premium, enable_today)
      VALUES (?, ?, 'Made fresh this morning', ?, ?, ?, 8, ?, ?)`, [vendor, name, category, price, discount, premium, today]))[0].insertId;
@@ -101,9 +111,9 @@ async function addSampleData(pool) {
   const { initDatabase } = require('../src/bootstrap');
   await initDatabase();
   await addSampleData(pool);
-  await new Promise((resolve, reject) => app.listen(Number(port), '127.0.0.1', resolve).on('error', reject));
+  await new Promise((resolve, reject) => app.listen(Number(port), hosted ? '0.0.0.0' : '127.0.0.1', resolve).on('error', reject));
   setInterval(sweep, 60 * 1000);
-  console.log(`\nGrabRush demo: http://localhost:${port}\nCustomer: cust@test.local\nVendor:   vend@test.local\nBack office: http://localhost:${port}/admin with admin@test.local or support@test.local\nPassword: ${PASSWORD}\n`);
+  console.log(`\nGrabRush demo: ${url}\nCustomer: cust@test.local\nVendor:   vend@test.local\nBack office: ${url}/admin with admin@test.local or support@test.local\nPassword: ${hosted ? 'set in the hosting settings' : customerPassword}\n`);
 })().catch(error => {
   console.error('The demo could not start:', error.message || error.code || error);
   process.exit(1);
