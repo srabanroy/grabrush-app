@@ -3,93 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vendor Dashboard - Grabrush</title>
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Vendor Dashboard - GrabRush</title>
   <link rel="stylesheet" href="/style.css" />
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background: #f5f5f5; }
-    .dashboard-container { max-width: 1200px; margin: 0 auto; padding: 20px; }
-    
-    /* Top Bar */
-    .top-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
-    .top-bar-left { display: flex; align-items: center; gap: 16px; }
-    .top-bar h1 { margin: 0; font-size: 24px; font-weight: 600; color: #333; }
-    .notification-bell { position: relative; background: none; border: none; cursor: pointer; padding: 8px; }
-    .notification-bell svg { width: 24px; height: 24px; color: #333; }
-    .notification-dot { position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; background: #ff4444; border-radius: 50%; }
-    .logout-form { margin-left: auto; }
-    .logout-button { background: #555; color: #fff; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: 500; }
-    
-    .vendor-notifications { background:#fff; border-radius:12px; padding:8px 16px; margin-bottom:24px; box-shadow:0 2px 8px rgba(0,0,0,0.08); max-height:300px; overflow-y:auto; font-size:14px; }
-    .vendor-notifications a { display:block; padding:10px 0; border-bottom:1px solid #eee; color:#333; text-decoration:none; }
-    .vendor-notifications a span { display:block; color:#595959; }
-    
-    /* Metrics Cards */
-    .metrics { display: flex; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
-    .metric-card { flex: 1 1 200px; background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); min-width: 180px; }
-    .metric-label { font-size: 14px; color: #666; margin-bottom: 8px; }
-    .metric-value { font-size: 36px; font-weight: 700; margin: 0; }
-    .metric-value.today { color: #4CAF50; }
-    .metric-value.ready { color: #FF9800; }
-    .metric-value.completed { color: #4CAF50; }
-    
-    /* Mystery Box Toggle Card */
-    .mystery-box-toggle-card { background: #fff; border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); display: flex; align-items: center; justify-content: space-between; }
-    .mystery-box-toggle-left { display: flex; align-items: center; gap: 12px; }
-    .mystery-box-icon { width: 32px; height: 32px; color: #4CAF50; }
-    .mystery-box-toggle-text h3 { margin: 0; font-size: 16px; font-weight: 600; color: #333; }
-    .mystery-box-toggle-text p { margin: 2px 0 0 0; font-size: 12px; color: #666; }
-    .toggle-switch { position: relative; width: 48px; height: 28px; }
-    .toggle-switch input { opacity: 0; width: 0; height: 0; }
-    .toggle-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 28px; }
-    .toggle-slider:before { position: absolute; content: ""; height: 20px; width: 20px; left: 4px; bottom: 4px; background-color: white; transition: .4s; border-radius: 50%; }
-    .toggle-switch input:checked + .toggle-slider { background-color: #4CAF50; }
-    .toggle-switch input:checked + .toggle-slider:before { transform: translateX(20px); }
-    
-    /* Quick Actions */
-    .section-title { font-size: 18px; font-weight: 600; margin: 28px 0 16px; color: #333; }
-    .quick-actions { display: flex; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
-    .action-btn { flex: 1 1 200px; background: #4CAF50; color: #fff; padding: 14px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 8px; border: none; cursor: pointer; font-size: 14px; }
-    .action-btn.secondary { background: #4CAF50; }
-    .action-btn svg { width: 18px; height: 18px; }
-    
-    /* Setup Mystery Box Card */
-    .setup-mystery-box-card { background: #fff; border-radius: 12px; padding: 16px 20px; margin-bottom: 24px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); display: flex; align-items: center; gap: 16px; border-left: 4px solid #FF9800; }
-    .setup-mystery-box-icon { width: 32px; height: 32px; color: #FF9800; }
-    .setup-mystery-box-text h3 { margin: 0; font-size: 16px; font-weight: 600; color: #333; }
-    .setup-mystery-box-text p { margin: 2px 0 0 0; font-size: 12px; color: #666; }
-    
-    /* Recent Orders */
-    .orders-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
-    .order-card { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); display: flex; justify-content: space-between; align-items: flex-start; }
-    .order-left { flex: 1; }
-    .order-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-    .order-icon { width: 20px; height: 20px; color: #666; }
-    .order-title { font-size: 16px; font-weight: 600; color: #333; margin: 0 0 4px 0; }
-    .order-details { font-size: 14px; color: #666; margin: 4px 0; }
-    .order-pickup { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #FF9800; margin-top: 8px; }
-    .order-pickup svg { width: 14px; height: 14px; }
-    .order-right { text-align: right; }
-    .order-price { font-size: 18px; font-weight: 600; color: #333; margin-bottom: 8px; }
-    .order-status { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 600; }
-    .order-status.ready { background: #FFE082; color: #E65100; }
-    .order-status.done { background: #C8E6C9; color: #2E7D32; }
-    .order-status.cancelled { background: #fdecea; color: #8c1d18; }
-    .order-status.in_progress { background: #E0E0E0; color: #424242; }
-    
-    .view-all-orders { text-align: center; margin: 20px 0; }
-    .view-all-orders a { color: #4CAF50; text-decoration: none; font-weight: 600; font-size: 14px; }
-    
-    /* Hidden sections */
-    .hidden { display: none; }
-  </style>
-</head>
+<link rel="stylesheet" href="/vendor.css" />
+  </head>
 <body>
-  <div class="dashboard-container">
-    <!-- Top Bar -->
-    <div class="top-bar">
-      <div class="top-bar-left">
-        <h1>Dashboard</h1>
+  <div class="app-container vendor-page">
+    <header class="app-header">
+      <div class="header-top">
+        <h1 class="page-title">Dashboard</h1>
         <button class="notification-bell" id="notificationBell" aria-label="Notifications" aria-expanded="false">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
@@ -98,107 +21,42 @@
           <span class="notification-dot" style="display:none"></span>
         </button>
       </div>
-      <form action="/logout" method="POST" class="logout-form">
-        <button type="submit" class="logout-button">Logout</button>
-      </form>
-    </div>
+    </header>
+    <main class="main-content">
 
     <div class="vendor-notifications" id="vendorNotifications" hidden></div>
 
-    <!-- Metrics Cards -->
     <div class="metrics" id="metrics">
-      <div class="metric-card">
-        <div class="metric-label">Today's Orders</div>
-        <div class="metric-value today" id="metric-today">0</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Ready for Pickup</div>
-        <div class="metric-value ready" id="metric-ready">0</div>
-      </div>
-      <div class="metric-card">
-        <div class="metric-label">Completed</div>
-        <div class="metric-value completed" id="metric-completed">0</div>
-      </div>
+      <div class="metric-card"><div class="metric-label">Orders today</div><div class="metric-value" id="metric-today">0</div></div>
+      <div class="metric-card ready"><div class="metric-label">Ready for pickup</div><div class="metric-value" id="metric-ready">0</div></div>
+      <div class="metric-card"><div class="metric-label">Completed</div><div class="metric-value" id="metric-completed">0</div></div>
     </div>
 
-    <!-- Mystery Box Toggle Card -->
-    <div class="mystery-box-toggle-card">
-      <div class="mystery-box-toggle-left">
-        <svg class="mystery-box-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-          <path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>
-        </svg>
-        <div class="mystery-box-toggle-text">
-          <h3>Mystery Box</h3>
-          <p id="mysteryBoxStatus">Live & accepting orders</p>
-        </div>
-      </div>
-      <label class="toggle-switch">
-        <input type="checkbox" id="mysteryBoxToggle" checked>
-        <span class="toggle-slider"></span>
-      </label>
-    </div>
-
-    <!-- Quick Actions -->
-    <div class="section-title">Quick Actions</div>
+    <h2 class="section-title">Quick actions</h2>
     <div class="quick-actions">
-      <a href="/vendor/products/new" class="action-btn">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <line x1="12" y1="5" x2="12" y2="19"/>
-          <line x1="5" y1="12" x2="19" y2="12"/>
-        </svg>
-        Add New Product
-      </a>
-      <a href="/vendor/schedule-offer" class="action-btn secondary">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-          <line x1="16" y1="2" x2="16" y2="6"/>
-          <line x1="8" y1="2" x2="8" y2="6"/>
-          <line x1="3" y1="10" x2="21" y2="10"/>
-        </svg>
-        Offers
-      </a>
+      <a href="/vendor/products/new" class="action-btn main"><img src="/dishes/burger.svg" alt=""><strong>Add a product</strong><span>Leftover dishes or groceries</span></a>
+      <a href="/vendor/mystery-boxes/new" class="action-btn"><img src="/dishes/box.svg" alt=""><strong>Set up a mystery box</strong><span>Sell what's left as a surprise</span></a>
+      <a href="/vendor/schedule-offer" class="action-btn"><img src="/dishes/pizza.svg" alt=""><strong>Run an offer</strong><span>A discount now or on a date</span></a>
     </div>
 
-    <!-- Setup Mystery Box Card -->
-    <div class="setup-mystery-box-card">
-      <svg class="setup-mystery-box-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M12 2L2 7l10 5 10-5-10-5z"/>
-        <path d="M2 17l10 5 10-5M2 12l10 5 10-5"/>
-      </svg>
-      <div class="setup-mystery-box-text">
-        <h3>Setup Mystery Box</h3>
-        <p>Create surprise deals</p>
-      </div>
-      <a href="/vendor/mystery-boxes/new" style="margin-left: auto; color: #FF9800; text-decoration: none; font-weight: 600; font-size: 14px;">→</a>
-    </div>
+    <label class="switch-card">
+      <span><strong>Mystery box sales</strong><small id="mysteryBoxStatus">Live and accepting orders</small></span>
+      <input type="checkbox" role="switch" id="mysteryBoxToggle" checked>
+    </label>
 
-    <!-- Recent Orders -->
-    <div class="section-title">Recent Orders</div>
-    <div class="orders-list" id="orders-list"></div>
-    <div class="view-all-orders">
-      <a href="/vendor/orders-page" id="viewAllOrders">View All Orders</a>
-    </div>
+    <div class="section-header section-title"><h2>Recent orders</h2><a href="/vendor/orders-page" class="see-all-link">See all</a></div>
+    <div id="orders-list"></div>
+    <form action="/logout" method="POST"><button type="submit" class="logout-button">Log out</button></form>
+    </main>
   </div>
-
-  <script src="/common.js"></script>
+<nav class="bottom-nav" data-nav="vendor-home"></nav>
+<script src="/common.js"></script>
   <script>
     const { esc } = GR;
     async function fetchJSON(url, options={}) { 
       const res = await fetch(url, options); 
       if(!res.ok){ throw new Error('Request failed: '+res.status); } 
       return res.json(); 
-    }
-    
-    function formatTime(dt){ 
-      if(!dt) return ''; 
-      const d = new Date(dt); 
-      const hours = d.getHours();
-      const minutes = d.getMinutes();
-      const ampm = hours >= 12 ? 'PM' : 'AM';
-      const displayHours = hours % 12 || 12;
-      const displayMinutes = minutes < 10 ? '0' + minutes : minutes;
-      return `${displayHours}:${displayMinutes} ${ampm}`;
     }
     
     function formatPickupWindow(start, end) {
@@ -233,39 +91,25 @@
               : (o.description || o.item_title || '');
             
             const pickupWindow = formatPickupWindow(o.pickup_start_time, o.pickup_end_time);
-            const statusClass = ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'done' : 'in_progress';
-            const statusText = o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'In Progress';
+            const statusClass = ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'completed' : 'in_progress';
+            const statusText = o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'New';
             
             orderCard.innerHTML = `
               <div class="order-left">
-                <div class="order-header">
-                  <svg class="order-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M20.59 13.41l-7.17 7.17a2 2 0 01-2.83 0L2 12V2h10l8.59 8.59a2 2 0 010 2.82z"/>
-                    <line x1="7" y1="7" x2="7.01" y2="7"/>
-                  </svg>
-                  <span style="font-size: 12px; color: #666;">${esc(orderType)}</span>
-                </div>
-                <div class="order-title">Order #${o.id}: ${o.quantity} × ${esc(o.item_title || 'Item')}</div>
+                <div class="order-type">${esc(orderType)}, order #${o.id}</div>
+                <div class="order-title">${o.quantity} × ${esc(o.item_title || 'Item')}</div>
                 <div class="order-details">${esc(orderDetails)}</div>
-                ${pickupWindow ? `
-                  <div class="order-pickup">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                      <circle cx="12" cy="12" r="10"/>
-                      <polyline points="12 6 12 12 16 14"/>
-                    </svg>
-                    ${o.dine_in ? 'Dine in' : 'Pickup'}: ${pickupWindow}
-                  </div>
-                ` : ''}
+                ${pickupWindow ? `<div class="order-pickup">${o.dine_in ? 'Dine in' : 'Pickup'}: ${pickupWindow}</div>` : ''}
               </div>
               <div class="order-right">
-                <div class="order-price">$${Number(o.price).toFixed(2)}</div>
-                <span class="order-status ${statusClass}">${statusText}</span>
+                <div class="order-price">${GR.money(o.price)}</div>
+                <span class="order-pill ${statusClass}">${statusText}</span>
               </div>
             `;
             list.appendChild(orderCard);
           }); 
         } else {
-          list.innerHTML = '<div style="text-align: center; padding: 40px; color: #666;">No recent orders</div>';
+          list.innerHTML = '<p class="listing-empty">No orders yet. They show up here as soon as a customer pays.</p>';
         }
       } catch(e){ console.error(e); }
     }
@@ -285,7 +129,7 @@
     });
     function showMysteryBoxStatus(enabled) {
       mysteryBoxToggle.checked = enabled;
-      mysteryBoxStatus.textContent = enabled ? 'Live & accepting orders' : 'Off. Customers can\'t see your boxes';
+      mysteryBoxStatus.textContent = enabled ? 'Live and accepting orders' : 'Off. Customers can\'t see your boxes';
     }
     GR.request('/vendor/mystery-boxes/status').then(r => showMysteryBoxStatus(r.enabled)).catch(() => {});
 
@@ -299,16 +143,6 @@
       } catch (error) { console.error(error); }
     }
 
-
-    // Bottom nav highlighting
-    function highlightNav(){
-      const path = window.location.pathname;
-      document.querySelectorAll('.bottom-nav .nav-item').forEach(a => {
-        if(path.startsWith(a.getAttribute('href'))){ a.classList.add('active'); }
-        else { a.classList.remove('active'); }
-      });
-    }
-    highlightNav();
 
     // Initial load
     loadMetrics();
@@ -330,21 +164,5 @@
     });
     setInterval(() => { if (!document.hidden) { loadMetrics(); loadOrders(); loadNotifications(); } }, 30000);
   </script>
-  <!-- Bottom Navigation -->
-  <nav class="bottom-nav" id="bottomNav">
-    <a href="/vendor/dashboard" class="nav-item active" data-nav="home"><span>Home</span></a>
-    <a href="/vendor/orders-page" class="nav-item" data-nav="orders"><span>Orders</span></a>
-    <a href="/vendor/products-page" class="nav-item" data-nav="products"><span>Products</span></a>
-    <a href="/vendor/account" class="nav-item" data-nav="account"><span>Account</span></a>
-  </nav>
-  <style>
-    /* Unified bottom navigation (left-aligned, larger) */
-    .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 2px solid #d0d0d0; height: 64px; box-shadow: 0 -2px 6px rgba(0,0,0,0.08); z-index: 100; padding: 0 8px; }
-    .bottom-nav .nav-item { flex: 1; text-align: left; text-decoration: none; font-size: 14px; color: #444; display: flex; flex-direction: row; gap: 8px; padding: 0 12px; align-items: center; font-weight: 600; border-right: 1px solid #eee; }
-    .bottom-nav .nav-item:last-child { border-right: none; }
-    .bottom-nav .nav-item span { line-height: 1; }
-    .bottom-nav .nav-item.active { color: #2e7d32; background: #e8f5e9; border-radius: 8px; }
-    body { padding-bottom: 84px; }
-  </style>
-</body>
+  </body>
 </html>

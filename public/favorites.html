@@ -3,138 +3,31 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
     <title>GrabRush - My Favorites</title>
     <link rel="stylesheet" href="/style.css">
-    <style>
-        body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
-        .favorites-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 20px;
-        }
-        
-        .favorite-card {
-            background: white;
-            padding: 0;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            border-left: 4px solid #e91e63;
-            position: relative;
-            overflow: hidden;
-        }
-        
-        .favorite-card-image {
-            width: 100%;
-            height: 150px;
-            object-fit: cover;
-            display: block;
-        }
-        
-        .favorite-card-content {
-            padding: 16px;
-        }
-        
-        .remove-favorite {
-            position: absolute;
-            top: 20px;
-            right: 20px;
-            font-size: 24px;
-            cursor: pointer;
-            color: #e91e63;
-            transition: transform 0.2s;
-            z-index: 10;
-            background: rgba(255, 255, 255, 0.9);
-            border-radius: 50%;
-            width: 32px;
-            height: 32px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-        }
-        
-        .remove-favorite:hover {
-            transform: scale(1.2);
-        }
-        
-        .store-type {
-            display: inline-block;
-            padding: 4px 8px;
-            background: #e3f2fd;
-            color: #1976d2;
-            border-radius: 4px;
-            font-size: 12px;
-            margin-bottom: 8px;
-        }
-        
-        .store-type.restaurant {
-            background: #fff3e0;
-            color: #e65100;
-        }
-        
-        .empty-state {
-            text-align: center;
-            padding: 60px 20px;
-            color: #666;
-        }
-        
-        .empty-state h3 {
-            color: #333;
-            margin-bottom: 10px;
-        }
-        
-        .empty-state p {
-            color: #999;
-            margin-bottom: 20px;
-        }
-    </style>
 </head>
 <body>
     <div class="app-container">
         <header class="app-header">
             <div class="header-top">
-                <h1 style="color: white; font-size: 18px; margin: 0;" id="favorites-header-text">Favorites for you</h1>
+                <h1 class="page-title" id="favorites-header-text">Favorites for you</h1>
             </div>
         </header>
         
-        <main class="main-content" style="padding: 16px;">
+        <main class="main-content">
             <div id="favoritesList" class="favorites-list">
                 <!-- Favorites will be loaded here -->
             </div>
             
             <div id="emptyState" class="empty-state" style="display: none;">
                 <h3>No favorites yet</h3>
-                <p>Start adding stores to your favorites from the Location page!</p>
-                <a href="/location" style="background-color: #4CAF50; color: white; padding: 10px 20px; border-radius: 5px; text-decoration: none; display: inline-block;">📍 Find Nearby Stores</a>
+                <p>Tap the heart on a store and it shows up here.</p>
+                <a href="/location" class="location-button">Find nearby stores</a>
             </div>
         </main>
         
-        <nav class="bottom-nav">
-            <a href="/welcome" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Home</span>
-            </a>
-            <a href="/cart" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Cart</span>
-            </a>
-            <a href="/favorites" class="nav-item active">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Favourites</span>
-            </a>
-            <a href="/account" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="12" cy="7" r="4" stroke="currentColor" stroke-width="2"/>
-                </svg>
-                <span>Account</span>
-            </a>
-        </nav>
+        <nav class="bottom-nav" data-nav="favorites"></nav>
     </div>
 
     <script src="/common.js"></script>
@@ -163,7 +56,7 @@
                 }
             } catch (error) {
                 console.error('Error loading favorites:', error);
-                document.getElementById('favoritesList').innerHTML = '<p style="color: red;">Error loading favorites. Please try again.</p>';
+                document.getElementById('favoritesList').innerHTML = '<p class="error">Error loading favorites. Please try again.</p>';
             }
         }
         

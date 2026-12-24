@@ -3,24 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
 <title>Payouts - Vendor</title>
 <link rel="stylesheet" href="/style.css" />
-<style>
- .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ddd; height: 56px; box-shadow: 0 -2px 6px rgba(0,0,0,0.06); z-index: 100; }
- .bottom-nav .nav-item { flex: 1; text-align: center; text-decoration: none; font-size: 12px; color: #555; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: 500; }
- .bottom-nav .nav-item.active { color: #4CAF50; font-weight: 600; }
- @media (min-width: 900px) { .bottom-nav { max-width: 600px; margin: 0 auto; left: 50%; transform: translateX(-50%); border-radius: 12px 12px 0 0; } }
- @media print { .bottom-nav, .no-print { display:none; } }
-</style>
+<link rel="stylesheet" href="/vendor.css" />
 </head>
 <body>
-  <main class="main-content orders-page payouts-page" id="page"><p class="listing-empty">Loading…</p></main>
-  <nav class="bottom-nav">
-    <a href="/vendor/dashboard" class="nav-item" data-nav="home"><span>Home</span></a>
-    <a href="/vendor/orders-page" class="nav-item" data-nav="orders"><span>Orders</span></a>
-    <a href="/vendor/products-page" class="nav-item" data-nav="products"><span>Products</span></a>
-    <a href="/vendor/account" class="nav-item active" data-nav="account"><span>Account</span></a>
-  </nav>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Payouts</h1></div></header>
+    <main class="main-content orders-page" id="page"><p class="listing-empty">Loading…</p></main>
+  </div>
+<nav class="bottom-nav" data-nav="vendor-account"></nav>
 <script src="/common.js"></script>
 <script>
   const page = document.getElementById('page');
@@ -32,7 +25,7 @@
     try {
       if (id) {
         const { invoice } = await request(`/vendor/settlements/${encodeURIComponent(id)}`);
-        page.innerHTML = `<p class="no-print"><a href="/vendor/payouts">All payouts</a></p><section class="my-order"><h1>Invoice ${invoice.id}</h1>
+        page.innerHTML = `<p class="no-print"><a href="/vendor/payouts">All payouts</a></p><section class="my-order"><h2>Invoice ${invoice.id}</h2>
           <p>${esc(invoice.vendorName)}, ${esc(invoice.address)}</p><p>Orders finished by ${GR.shortDate(invoice.periodDate)}. ${states[invoice.status]}${invoice.payoutRef ? `, reference ${esc(invoice.payoutRef)}` : ''}</p>
           ${invoice.lines.map(l => row(`#${l.orderId} ${esc(l.description)}${l.kind === 'refund' ? ' (refund)' : ''}`, l.amount)).join('')}
           ${row(`Commission (${invoice.commissionPercent}%)`, -invoice.commission)}<strong>${row('Payout', invoice.payout)}</strong>
@@ -40,7 +33,7 @@
         return;
       }
       const { settlements } = await request('/vendor/settlements');
-      page.innerHTML = `<h1>Payouts</h1><p>Each day's finished orders are paid out the next morning.</p>
+      page.innerHTML = `<p>Each day's finished orders are paid out the next morning.</p>
         ${settlements.length ? settlements.map(s => `<a class="my-order help-link" href="/vendor/payouts?id=${s.id}"><strong>${money(s.payout)}</strong><span>${GR.shortDate(s.periodDate)}, ${states[s.status]}</span></a>`).join('') : '<p class="listing-empty">Nothing yet. Your first payout comes the day after your first pickup.</p>'}`;
     } catch (error) { page.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`; }
   }

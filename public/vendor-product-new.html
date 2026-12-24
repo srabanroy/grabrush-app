@@ -3,45 +3,28 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Add Product - Grabrush</title>
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Add Product - GrabRush</title>
   <link rel="stylesheet" href="/style.css" />
-  <style>
-    .container { max-width: 780px; margin:40px auto; background:#fff; padding:28px 32px; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.08); }
-    h1 { margin-top:0; font-size:28px; }
-    form { display:grid; gap:16px; }
-    .row-2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-    label { font-weight:600; font-size:14px; display:flex; flex-direction:column; }
-    input[type=text], input[type=number], input[type=datetime-local], input[type=file], textarea, select { margin-top:6px; padding:10px 12px; border-radius:8px; border:1px solid #ccc; font-size:14px; font-family:inherit; }
-    textarea { resize:vertical; min-height:110px; }
-    .actions { display:flex; gap:12px; }
-    .btn { background:#4CAF50; color:#fff; border:none; padding:12px 22px; border-radius:8px; font-weight:600; cursor:pointer; }
-    .btn.secondary { background:#555; }
-    .statusBox { margin-top:12px; font-size:14px; }
-    .hint { margin-top:6px; color:#666; font-size:12px; }
-    .previewBox { border:1px dashed #ccc; border-radius:12px; padding:12px; background:#fafafa; }
-    .previewBox img { display:none; width:100%; max-width:260px; max-height:200px; object-fit:cover; border-radius:10px; }
-    .previewBox .empty { color:#777; font-size:13px; }
-  </style>
-</head>
+<link rel="stylesheet" href="/vendor.css" />
+  </head>
 <body>
-  <div class="container">
-    <h1>Add New Product</h1>
-    <div class="actions">
-      <a href="/vendor/dashboard" class="btn secondary" style="text-decoration:none;display:inline-block;">Back to Dashboard</a>
-    </div>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Add a product</h1></div></header>
+    <main class="main-content narrow">
     <form id="productForm">
-      <label>Product Image URL
+      <label>Photo URL
         <input type="text" name="image_url" placeholder="https://..." />
       </label>
-      <label>Upload Product Image
+      <label>Upload a photo
         <input type="file" name="image_file" id="image_file" accept="image/*" />
       </label>
-      <div class="hint">You can provide a URL, upload an image file, or both. If both are provided, the uploaded file will be used.</div>
+      <div class="hint">Without a photo, customers see a drawing of the dish. If you give both, the uploaded file is used.</div>
       <div class="previewBox">
-        <div class="empty" id="previewEmpty">No image selected.</div>
+        <div class="empty" id="previewEmpty">No photo yet.</div>
         <img id="imagePreview" alt="Product image preview" />
       </div>
-      <label>Product Name*
+      <label>Product name*
         <input type="text" name="name" required />
       </label>
       <label>Category
@@ -62,10 +45,10 @@
         <input type="number" name="discount" step="0.01" min="0" max="95" value="0" />
       </label>
       <div class="row-2">
-        <label>Pickup Starts
+        <label>Pickup starts
           <input type="datetime-local" name="pickup_start_time" />
         </label>
-        <label>Pickup Ends
+        <label>Pickup ends
           <input type="datetime-local" name="pickup_end_time" />
         </label>
       </div>
@@ -75,7 +58,7 @@
           <option value="true">Yes</option>
         </select>
       </label>
-      <label>Show as Dish of the day?
+      <label>Show as dish of the day?
         <select name="enable_today">
           <option value="false" selected>No</option>
           <option value="true">Yes</option>
@@ -86,13 +69,14 @@
       </label>
       <div data-listing-preview></div>
       <div class="actions">
-        <button type="submit" class="btn">Create Product</button>
+        <button type="submit" class="btn">Publish product</button>
       </div>
       <div class="statusBox" id="statusBox"></div>
     </form>
+    </main>
   </div>
-
-  <script src="/common.js"></script>
+<nav class="bottom-nav" data-nav="vendor-products"></nav>
+<script src="/common.js"></script>
   <script src="/product-form.js"></script>
   <script>
     const imageUrlInput = document.querySelector('input[name="image_url"]');
@@ -105,7 +89,7 @@
       if(!src){
         imagePreview.style.display='none';
         imagePreview.removeAttribute('src');
-        previewEmpty.textContent='No image selected.';
+        previewEmpty.textContent='No photo yet.';
         previewEmpty.style.display='block';
         return;
       }
@@ -129,9 +113,9 @@
     document.getElementById('productForm').addEventListener('submit', async (e)=>{
       e.preventDefault();
       const status=document.getElementById('statusBox'); status.textContent='Saving...';
-      status.style.color='';
+      status.className='statusBox';
       if(!productForm.reportValidity()){
-        status.style.color='red';
+        status.className='statusBox error';
         status.textContent='Please fill in all required fields before creating the product.';
         return;
       }
@@ -141,14 +125,14 @@
       try {
         const res = await fetch('/vendor/products', { method:'POST', body: payload });
         const j=await res.json();
-        if(j.success){ status.style.color='green'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); extras.refresh(); }
+        if(j.success){ status.className='statusBox success'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); extras.refresh(); }
         else {
           const detailMessage = Array.isArray(j.details) && j.details.length ? j.details.map(detail => detail.message).join(' ') : '';
-          status.style.color='red';
+          status.className='statusBox error';
           status.textContent=detailMessage || j.error || 'Failed.';
           console.error(j);
         }
-      } catch(err){ status.style.color='red'; status.textContent='Request failed.'; console.error(err); }
+      } catch(err){ status.className='statusBox error'; status.textContent='Request failed.'; console.error(err); }
     });
   </script>
 </body>

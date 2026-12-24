@@ -3,31 +3,34 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GrabRush - Login</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+    <title>GrabRush - Sign in</title>
+    <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="auth">
     <div class="container">
-        <h1>GrabRush</h1>
+        <a href="/" class="brand">GrabRush</a>
+
+        <h1>Welcome back</h1>
 
         <div id="message"></div>
 
         <form action="/login" method="POST">
             <div class="form-group">
-                <label for="email">Email:</label>
-                <input type="email" id="email" name="email" required>
+                <label for="email">Email</label>
+                <input type="email" id="email" name="email" autocomplete="username" required>
             </div>
 
             <div class="form-group">
-                <label for="password">Password:</label>
-                <input type="password" id="password" name="password" required>
-                <label style="font-size: 14px; font-weight: normal; margin-top: 5px; display: flex; align-items: center; gap: 5px;">
-                    <input type="checkbox" id="showPasswordLogin" style="width: auto; margin: 0;">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" autocomplete="current-password" required>
+                <label class="check-row">
+                    <input type="checkbox" id="showPasswordLogin">
                     Show password
                 </label>
             </div>
 
-            <button type="submit">Login</button>
+            <button type="submit">Sign in</button>
         </form>
         <div class="register-link">
             <a href="/forgot-password">Forgot password?</a>
@@ -35,42 +38,10 @@
 
         <div class="register-link">
             <p>Not a member yet?</p>
-            <a href="/verify-email">Register</a>
+            <a href="/verify-email">Sign up</a>
         </div>
     </div>
 
-    <script>
-        // Show success/error messages
-        const urlParams = new URLSearchParams(window.location.search);
-        const success = urlParams.get('success');
-        const error = urlParams.get('error');
-
-        const messageDiv = document.getElementById('message');
-
-        if (success) {
-            messageDiv.innerHTML = '<div class="success">' + success + '</div>';
-            // Clear URL parameters
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-
-        if (error) {
-            messageDiv.innerHTML = '<div class="error">' + error + '</div>';
-            // Clear URL parameters
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-
-        // Password visibility toggle - Login
-        (function(){
-            const pwdInput = document.getElementById('password');
-            const checkbox = document.getElementById('showPasswordLogin');
-            if (pwdInput && checkbox) {
-                checkbox.addEventListener('change', function(){
-                    pwdInput.type = this.checked ? 'text' : 'password';
-                });
-            }
-        })();
-    </script>
+    <script src="/auth.js"></script>
 </body>
 </html>
-
-

@@ -1,0 +1,22 @@
+/* GrabRush fonts and colors. style.css, admin.css and home.css all build on this. */
+@font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(/fonts/figtree-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Figtree; font-weight: 300 900; font-display: swap; src: url(/fonts/figtree-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: Gabarito; font-weight: 400 900; font-display: swap; src: url(/fonts/gabarito-latin-ext-wght-normal.woff2) format('woff2'); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+@font-face { font-family: Gabarito; font-weight: 400 900; font-display: swap; src: url(/fonts/gabarito-latin-wght-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+:root {
+  color-scheme: light;
+  --pine: #123a22;    /* headers, text, dark buttons */
+  --pine-dark: #0c2917;
+  --gold: #ffc72c;    /* the main button on dark, surprise boxes */
+  --mint: #e6f7ea;    /* quiet backgrounds */
+  --leaf: #0b7a3b;    /* links and success */
+  --ember: #c8401a;   /* savings and closing soon, nothing else */
+  --danger: #a3221b;  /* delete, cancel and errors */
+  --muted: #4a6152;
+  --line: #d3e2d8;
+  --ground: #f6faf7;
+  --body-font: Figtree, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --title-font: Gabarito, Figtree, system-ui, sans-serif;
+  --pop: cubic-bezier(.3, 1.6, .5, 1);
+}

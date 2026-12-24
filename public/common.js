@@ -4,6 +4,27 @@ const GR = (() => {
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
   const money = value => `$${Number(value || 0).toFixed(2)}`;
   const image = url => esc(url || '/placeholder.svg');
+
+  // Without a photo, an item is shown as the drawn dish that fits its name best.
+  const dishes = [
+    ['pizza', /pizza|calzone|focaccia/], ['sushi', /sushi|sashimi|nigiri|maki|poke|\broll/], ['taco', /taco|burrito|quesadilla|fajita|nacho/],
+    ['ramen', /ramen|noodle|pho\b|soup|broth|curry|pasta|spaghetti|stew|chili/], ['burger', /burger|sandwich|slider|\bsub\b|wrap/],
+    ['croissant', /croissant|pastr|danish|bakery/], ['muffin', /muffin|cupcake|scone/], ['donut', /donut|doughnut|bagel/],
+    ['tart', /tart|cake|\bpie\b|dessert|brownie|cookie|cheesecake/], ['loaf', /bread|loaf|sourdough|baguette|\bbuns?\b|toast/],
+    ['granola', /granola|cereal|oat|muesli|snack|chips|cracker/], ['milk', /milk|yogurt|cream|cheese|dairy|juice|egg|butter/],
+    ['steak', /steak|beef|rib|lamb|pork|chicken|meat|turkey|bbq|grill|salmon|fish/],
+    ['salad', /salad|bowl|veg|kale|spinach|lettuce|greens|tofu/], ['fruit', /fruit|apple|berr|banana|orange|mango|grape|produce/]
+  ];
+  function dish(item) {
+    const words = [item.name, item.brand, item.groceryType, item.description].filter(Boolean).map(v => v.toLowerCase());
+    if (item.type === 'mystery_box') return '/dishes/box.svg';
+    for (const text of words) {
+      const found = dishes.find(([, pattern]) => pattern.test(text));
+      if (found) return `/dishes/${found[0]}.svg`;
+    }
+    return `/dishes/${item.category === 'grocery' ? 'fruit' : 'ramen'}.svg`;
+  }
+  const picture = (item, className) => `<img src="${esc(item.image || dish(item))}" alt="" class="${className} ${item.image ? 'photo' : 'drawn'}" loading="lazy">`;
   const time = date => new Date(date).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
   function day(date) {
@@ -161,8 +182,8 @@ const GR = (() => {
   ].filter(Boolean).map(t => `<span>${t}</span>`).join('');
 
   function boxCard(box) {
-    return `<article class="mystery-box-card">
-      <img src="${image(box.image)}" alt="" class="restaurant-image" loading="lazy">
+    return `<article class="mystery-box-card kind-box">
+      ${picture(box, 'restaurant-image')}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${box.vendorId}">${esc(box.vendorName)}</a>
       <div class="mystery-box-card-content">
         <div class="item-name">${esc(box.name)}</div>
@@ -181,12 +202,12 @@ const GR = (() => {
   }
 
   function productCard(item) {
-    return `<article class="mystery-box-card">
-      <img src="${image(item.image)}" alt="" class="restaurant-image" loading="lazy">
+    return `<article class="mystery-box-card ${item.dineIn ? 'kind-dine' : item.category === 'grocery' ? 'kind-grocery' : ''}">
+      ${picture(item, 'restaurant-image')}
       ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)}</a>
       <div class="mystery-box-card-content">
-        ${item.brand ? `<div class="item-brand">${esc(item.brand)}</div>` : ''}
+        ${item.brand && item.brand !== item.vendorName ? `<div class="item-brand">${esc(item.brand)}</div>` : ''}
         <div class="item-name">${esc(item.name)}${item.size ? ` <span class="item-size">${esc(item.size)}</span>` : ''}</div>
         <div class="item-description">${esc(item.description)}</div>
         ${item.freshUntil ? `<div class="fresh-until">Fresh until ${shortDate(item.freshUntil)}</div>` : ''}
@@ -204,6 +225,59 @@ const GR = (() => {
     <button type="button" class="buy-button" data-buy data-type="${item.type}" data-id="${item.id}" aria-label="Buy ${esc(item.name)} now">Buy now</button>
   </div>`;
 
+  /* The menu for customers and vendors: <nav class="bottom-nav" data-nav="cart"></nav> */
+  const icons = {
+    home: '<path d="M3 11l9-8 9 8M5 9.5V20a1 1 0 001 1h4v-6h4v6h4a1 1 0 001-1V9.5"/>',
+    cart: '<path d="M3 3h2l3 12h10l3-9H6"/><circle cx="9" cy="19.5" r="1.5"/><circle cx="17" cy="19.5" r="1.5"/>',
+    favorites: '<path d="M12 21l-8.8-8.9a5.5 5.5 0 017.8-7.8l1 1 1-1a5.5 5.5 0 017.8 7.8z"/>',
+    orders: '<path d="M6 2h12v20l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
+    products: '<path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8"/>',
+    account: '<path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/><circle cx="12" cy="7" r="4"/>'
+  };
+  const customerMenu = [['home', '/welcome', 'Home'], ['cart', '/cart', 'Cart'], ['favorites', '/favorites', 'Favorites'], ['account', '/account', 'Account']];
+  const vendorMenu = [['home', '/vendor/dashboard', 'Home'], ['orders', '/vendor/orders-page', 'Orders'], ['products', '/vendor/products-page', 'Products'], ['account', '/vendor/account', 'Account']];
+  const nav = document.querySelector('.bottom-nav[data-nav]');
+  if (nav) {
+    const vendor = nav.dataset.nav.startsWith('vendor-');
+    const menu = vendor ? vendorMenu : customerMenu;
+    const current = nav.dataset.nav.replace('vendor-', '');
+    nav.setAttribute('aria-label', 'Main');
+    nav.innerHTML = `<a href="${menu[0][1]}" class="nav-brand">GrabRush</a>${menu.map(([key, href, label]) => `<a href="${href}" class="nav-item${current === key ? ' active" aria-current="page' : ''}">
+        <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg><span>${label}</span></a>`).join('')}`;
+    if (!vendor) request('/api/cart').then(data => showCartCount(data.cart)).catch(() => {});
+  }
+  const cartLink = nav && nav.querySelector('[href="/cart"]');
+
+  function showCartCount(items) {
+    if (!cartLink) return;
+    const count = items.reduce((sum, i) => sum + Number(i.quantity), 0);
+    if (count) cartLink.dataset.count = count; else delete cartLink.dataset.count;
+  }
+
+  // The dish leaves its card and lands in the cart.
+  function flyToCart(button) {
+    const from = button.closest('.mystery-box-card, .dine-panel, .feature')?.querySelector('img');
+    if (!cartLink || !from) return;
+    const bump = () => { cartLink.classList.remove('bump'); void cartLink.offsetWidth; cartLink.classList.add('bump'); };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const a = from.getBoundingClientRect();
+    const b = cartLink.getBoundingClientRect();
+    const size = Math.min(a.width, a.height, 150);
+    const x = a.left + (a.width - size) / 2;
+    const y = a.top + (a.height - size) / 2;
+    const dx = b.left + b.width / 2 - x - size / 2;
+    const dy = b.top + b.height / 2 - y - size / 2;
+    const flying = from.cloneNode();
+    flying.className = 'fly';
+    Object.assign(flying.style, { left: `${x}px`, top: `${y}px`, width: `${size}px`, height: `${size}px` });
+    document.body.append(flying);
+    flying.animate([
+      { transform: 'none' },
+      { transform: `translate(${dx * 0.5}px, ${Math.min(0, dy) * 0.5 - 70}px) scale(.8) rotate(120deg)`, offset: 0.45 },
+      { transform: `translate(${dx}px, ${dy}px) scale(.14) rotate(300deg)`, opacity: 0.7 }
+    ], { duration: 650, easing: 'cubic-bezier(.45, .05, .55, .95)' }).finished.finally(() => { flying.remove(); bump(); });
+  }
+
   // One listener per page handles every Add and Buy button, including cards drawn later.
   function wireBuying(root) {
     root.addEventListener('click', async event => {
@@ -211,8 +285,10 @@ const GR = (() => {
       if (!button || button.disabled) return;
       button.disabled = true;
       try {
-        await request('/api/cart/add', { method: 'POST', body: { type: button.dataset.type, id: Number(button.dataset.id), quantity: 1 } });
+        const { cart } = await request('/api/cart/add', { method: 'POST', body: { type: button.dataset.type, id: Number(button.dataset.id), quantity: 1 } });
         if ('buy' in button.dataset) { window.location.href = '/cart'; return; }
+        flyToCart(button);
+        showCartCount(cart);
         toast('Added to your cart');
       } catch (error) {
         toast(error.message, true);
@@ -222,5 +298,5 @@ const GR = (() => {
   }
 
   return { windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
-    miles, radius, setRadius, nearby, sortItems, matches, priceHtml, boxCard, productCard, wireBuying };
+    miles, radius, setRadius, nearby, sortItems, matches, priceHtml, metaHtml, dish, picture, boxCard, productCard, buyButtons, showCartCount, wireBuying };
 })();

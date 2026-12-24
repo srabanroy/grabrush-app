@@ -44,6 +44,10 @@ Grabrush now supports both customer food discovery and vendor management of prod
 app.js                     # Server bootstrap: middleware, rate limiters, mounts aggregated router, starts server
 database.js                # MySQL pool & helper (executeQuery, testConnection, closeConnection)
 public/                    # Static frontend pages & assets
+  theme.css                # Fonts and colors. style.css, vendor.css, home.css and admin.css build on it
+  dishes/                  # Drawn dishes, shown when an item has no photo
+  home.html
+  for-restaurants.html
   login.html
   verify-email.html
   register.html
@@ -236,7 +240,7 @@ The application will be available at `http://localhost:9000`
 
 ## User & Vendor Flow
 
-1. **Login Page** (`/`) - Users can login with email/password
+1. **Home** (`/`), **Sign in** (`/login`) and **For restaurants** (`/for-restaurants`) - Public pages
 2. **Email Verification** (`/verify-email`) - New users enter email to receive verification link
 3. **Registration** (`/register?token=...`) - Complete registration after email verification
 4. **Food Photos** (`/food-photos`) - Authenticated customers see random food photos

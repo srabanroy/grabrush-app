@@ -3,50 +3,28 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
 <title>Account - Vendor</title>
 <link rel="stylesheet" href="/style.css" />
-<style>
- body { margin:0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background:#f5f5f5; padding-bottom:70px; }
- .page { max-width:900px; margin:0 auto; padding:18px 20px 100px; }
- h1 { font-size:22px; margin:0 0 18px; }
- .vendor-card { background:#fff; border-radius:14px; padding:18px 20px; box-shadow:0 2px 6px rgba(0,0,0,0.06); margin-bottom:22px; }
- .vendor-card h2 { margin:0 0 8px; font-size:18px; }
- .info-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
- .info-item { background:#fafafa; padding:12px 14px; border-radius:10px; font-size:12px; }
- .info-item label { display:block; font-size:10px; text-transform:uppercase; letter-spacing:0.5px; color:#777; margin-bottom:4px; font-weight:600; }
- .info-item span { font-size:13px; font-weight:600; color:#333; }
- .store-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:14px; margin:12px 0; }
- .store-fields label { font-size:13px; font-weight:600; color:#333; display:flex; flex-direction:column; gap:6px; }
- .store-fields input, .store-fields select { padding:10px 12px; border:1px solid #bbb; border-radius:8px; font:inherit; font-weight:400; width:100%; }
- .map-status { font-size:13px; color:#595959; margin-bottom:10px; }
- #storeForm button { background:#2e7d32; color:#fff; border:none; border-radius:8px; padding:11px 16px; font-weight:600; cursor:pointer; margin:0 8px 8px 0; }
- #storeForm button.plain { background:#eee; color:#222; }
- .stats { display:flex; gap:14px; flex-wrap:wrap; }
- .stat-card { flex:1 1 180px; background:#fff; padding:18px 20px; border-radius:14px; box-shadow:0 2px 6px rgba(0,0,0,0.06); }
- .stat-card label { display:block; font-size:11px; color:#666; margin-bottom:6px; font-weight:600; }
- .stat-card .value { font-size:30px; font-weight:700; }
- .value.earn { color:#4CAF50; }
- .value.pending { color:#FF9800; }
- .value.total { color:#333; }
- .refresh { position:fixed; top:14px; right:14px; background:#4CAF50; border:none; color:#fff; padding:8px 14px; border-radius:20px; font-weight:600; cursor:pointer; font-size:12px; }
- .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ddd; height: 56px; box-shadow: 0 -2px 6px rgba(0,0,0,0.06); z-index: 100; }
- .bottom-nav .nav-item { flex: 1; text-align: center; text-decoration: none; font-size: 12px; color: #555; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: 500; }
- .bottom-nav .nav-item.active { color: #4CAF50; font-weight: 600; }
- @media (min-width: 900px) { .bottom-nav { max-width: 600px; margin: 0 auto; left: 50%; transform: translateX(-50%); border-radius: 12px 12px 0 0; } }
-</style>
+<link rel="stylesheet" href="/vendor.css" />
 </head>
 <body>
-  <button class="refresh" id="refreshBtn">Refresh</button>
-  <div class="page">
-    <h1>Account</h1>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Account</h1><button class="refresh-btn" id="refreshBtn">Refresh</button></div></header>
+    <main class="main-content">
+    <div class="metrics">
+      <div class="metric-card"><div class="metric-label">Earned this month</div><div class="metric-value" id="statEarnings">$0.00</div></div>
+      <div class="metric-card"><div class="metric-label">All orders</div><div class="metric-value" id="statTotal">0</div></div>
+      <div class="metric-card ready"><div class="metric-label">Waiting</div><div class="metric-value" id="statPending">0</div></div>
+    </div>
     <div class="vendor-card" id="vendorCard">
       <h2 id="businessName">Business Name</h2>
-      <div class="info-grid">
-        <div class="info-item"><label>Owner / Contact</label><span id="ownerName">-</span></div>
-        <div class="info-item"><label>Email</label><span id="email">-</span></div>
-        <div class="info-item"><label>Phone</label><span id="phone">-</span></div>
-        <div class="info-item"><label>Address</label><span id="address">-</span></div>
-      </div>
+      <dl class="info-grid">
+        <div><dt>Owner / Contact</dt><dd id="ownerName">-</dd></div>
+        <div><dt>Email</dt><dd id="email">-</dd></div>
+        <div><dt>Phone</dt><dd id="phone">-</dd></div>
+        <div><dt>Address</dt><dd id="address">-</dd></div>
+      </dl>
     </div>
     <div class="account-links"><a href="/vendor/payouts">Payouts</a><a href="/support">Help</a></div>
     <form class="vendor-card" id="storeForm">
@@ -62,27 +40,18 @@
       <input type="hidden" name="lat"><input type="hidden" name="lng">
       <p class="map-status">Mark dine-in orders as served. Any left open 30 minutes after dine-in ends are partly refunded automatically at the rate above.</p>
       <p id="mapStatus" class="map-status"></p>
-      <button type="button" class="plain" id="useLocation">Use my current location for the store</button>
-      <button type="submit">Save</button>
+      <div class="actions"><button type="submit">Save</button><button type="button" class="plain" id="useLocation">Use my current location for the store</button></div>
       <p id="storeStatus" role="status"></p>
     </form>
-    <div class="stats">
-      <div class="stat-card"><label>Total Orders</label><div class="value total" id="statTotal">0</div></div>
-      <div class="stat-card"><label>Earnings This Month</label><div class="value earn" id="statEarnings">$0.00</div></div>
-      <div class="stat-card"><label>Pending Orders</label><div class="value pending" id="statPending">0</div></div>
-    </div>
+    <form action="/logout" method="POST"><button type="submit" class="logout-button">Log out</button></form>
+    </main>
   </div>
-  <nav class="bottom-nav">
-    <a href="/vendor/dashboard" class="nav-item" data-nav="home"><span>Home</span></a>
-    <a href="/vendor/orders-page" class="nav-item" data-nav="orders"><span>Orders</span></a>
-    <a href="/vendor/products-page" class="nav-item" data-nav="products"><span>Products</span></a>
-    <a href="/vendor/account" class="nav-item active" data-nav="account"><span>Account</span></a>
-  </nav>
+<nav class="bottom-nav" data-nav="vendor-account"></nav>
 <script src="/common.js"></script>
 <script>
  async function fetchJSON(u,o={}){ const r= await fetch(u,o); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
  async function load(){
-   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ alert(e.message); }
+   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ GR.toast(e.message, true); }
  }
  const storeForm = document.getElementById('storeForm');
  function showPoint(){ document.getElementById('mapStatus').textContent = storeForm.lat.value ? 'Map location saved. Customers see how far away you are.' : 'No map location yet, so customers can\'t see how far away you are. Press the button below while you are at the store.'; }

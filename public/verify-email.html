@@ -3,54 +3,34 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
     <title>GrabRush - Verify Email</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="auth">
     <div class="container">
-        <h1>GrabRush</h1>
+        <a href="/" class="brand">GrabRush</a>
 
         <div id="message"></div>
 
-        <h2>Verify your email</h2>
-        <p>Enter your email address to receive a verification link.</p>
+        <h1>Sign up</h1>
+        <p>Enter your email and we'll send you a link to finish signing up. Restaurants and shops start here too.</p>
 
         <form action="/send-verification" method="POST">
             <div class="form-group">
-                <label for="email">Email:</label>
+                <label for="email">Email</label>
                 <input type="email" id="email" name="email" required>
             </div>
 
-            <button type="submit">Send Verification Email</button>
+            <button type="submit">Send me the link</button>
         </form>
 
         <div class="login-link">
             <p>Already have an account?</p>
-            <a href="/">Login</a>
+            <a href="/login">Sign in</a>
         </div>
     </div>
 
-    <script>
-        // Show success/error messages
-        const urlParams = new URLSearchParams(window.location.search);
-        const sent = urlParams.get('sent');
-
-        const messageDiv = document.getElementById('message');
-
-        const error = urlParams.get('error');
-        
-        if (sent === 'true') {
-            messageDiv.innerHTML = '<div class="success">Verification email sent! Please check your inbox and click the link to continue registration.</div>';
-            // Clear URL parameters
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-        
-        if (error) {
-            messageDiv.innerHTML = '<div class="error">' + error + '</div>';
-            // Clear URL parameters
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-    </script>
+    <script src="/auth.js"></script>
 </body>
 </html>
-

@@ -16,7 +16,7 @@ const isCustomer = req => req.session.userId && req.session.userType === 'custom
 
 function page(route, file) {
   router.get(route, (req, res) => {
-    if (!isCustomer(req)) return res.redirect('/');
+    if (!isCustomer(req)) return res.redirect('/login');
     res.sendFile(path.join(__dirname, '..', 'public', file));
   });
 }
@@ -50,6 +50,21 @@ page('/mystery-box', 'mystery-box.html');
 page('/cart', 'cart.html');
 page('/my-orders', 'my-orders.html');
 page('/order-confirmation', 'order-confirmation.html');
+
+// A few live deals for the public home page. No addresses, map points or ids.
+router.get('/api/public/deals', async (req, res) => {
+  try {
+    const [boxes, products] = await Promise.all([listings.listBoxes(), listings.listProducts()]);
+    const deals = [...boxes.slice(0, 5), ...products.filter(p => p.savePercent > 0)].slice(0, 8).map(d => ({
+      type: d.type, name: d.name, vendorName: d.vendorName, image: d.image, category: d.category, brand: d.brand, groceryType: d.groceryType,
+      price: d.price, originalPrice: d.originalPrice, savePercent: d.savePercent, dineIn: !!d.dineIn, pickupStart: d.pickupStart, pickupEnd: d.pickupEnd
+    }));
+    res.set('Cache-Control', 'public, max-age=60').json({ success: true, deals });
+  } catch (error) {
+    logger.error('Public deals failed', error);
+    res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
+  }
+});
 
 router.get('/api/listings', api(async () => {
   const [stores, boxes, products] = await Promise.all([listings.listStores(), listings.listBoxes(), listings.listProducts()]);
@@ -89,7 +104,7 @@ router.post('/api/order/confirm', api(req => orders.placeOrder(req.session.userI
 
 // Stripe sends the customer back here after paying.
 router.get('/checkout/return', async (req, res) => {
-  if (!isCustomer(req)) return res.redirect('/');
+  if (!isCustomer(req)) return res.redirect('/login');
   const checkoutId = positiveInt(req.query.checkout);
   try {
     const status = checkoutId && await orders.confirmReturn(req.session.userId, checkoutId);

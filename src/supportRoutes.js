@@ -32,7 +32,7 @@ function required(value, name, max) {
 }
 
 router.get('/support', (req, res) => {
-  if (!owner(req)) return res.redirect('/');
+  if (!owner(req)) return res.redirect('/login');
   res.sendFile(path.join(__dirname, '..', 'public', 'support.html'));
 });
 

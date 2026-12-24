@@ -41,17 +41,21 @@ app.use(async (req, res, next) => {
     const table = req.session.userType === 'vendor' ? 'vendors' : 'users';
     const result = await executeQuery(`SELECT suspended_at FROM ${table} WHERE id = ?`, [req.session.userId]);
     if (!result.success || (result.data.length && !result.data[0].suspended_at)) return next();
-    req.session.destroy(() => res.redirect('/?error=' + encodeURIComponent('This account is suspended.')));
+    req.session.destroy(() => res.redirect('/login?error=' + encodeURIComponent('This account is suspended.')));
   } catch (error) { next(error); }
 });
 
-// Serve the login page
-app.get('/', (req, res) => {
-  if (req.session.userId) {
-    return res.redirect(req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
-  }
-  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+const signedInHome = req => (req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
+const publicPage = file => (req, res) => res.sendFile(path.join(__dirname, 'public', file));
+
+// The public home page. Old links to sign-in messages still work.
+app.get('/', (req, res, next) => {
+  if (req.query.error || req.query.success) return res.redirect(`/login?${new URLSearchParams(req.query)}`);
+  if (req.session.userId) return res.redirect(signedInHome(req));
+  return publicPage('home.html')(req, res, next);
 });
+app.get('/login', (req, res, next) => (req.session.userId ? res.redirect(signedInHome(req)) : publicPage('login.html')(req, res, next)));
+app.get('/for-restaurants', publicPage('for-restaurants.html'));
 
 // Serve the email verification page
 app.get('/verify-email', (req, res) => {
@@ -70,7 +74,7 @@ app.get('/register', (req, res) => {
 // Serve the food photos page
 app.get('/food-photos', (req, res) => {
   if (!req.session.userId) {
-    return res.redirect('/');
+    return res.redirect('/login');
   }
   res.sendFile(path.join(__dirname, 'public', 'food-photos.html'));
 });

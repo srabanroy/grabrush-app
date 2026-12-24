@@ -9,6 +9,7 @@
   function itemRow(item) {
     const key = `data-type="${item.type}" data-id="${item.id}"`;
     return `<div class="order-item-row">
+      ${GR.picture(item, 'order-item-picture')}
       <div class="order-item-desc">
         <div class="order-item-title">${esc(item.name)}</div>
         <div class="order-item-subtitle">${esc(item.vendorName)}${item.address ? `, ${esc(item.address)}` : ''}</div>
@@ -30,14 +31,15 @@
 
   function render() {
     const { cart, totals, latePickupPolicy } = data;
+    GR.showCartCount(cart);
     const message = notice ? `<div class="cart-message" role="status">${esc(notice)}</div>` : '';
     if (!cart.length) {
-      content.innerHTML = `${message}<div class="empty-cart"><h2>Your cart is empty</h2><p><a href="/welcome">Find a deal near you</a></p></div>`;
+      content.innerHTML = `${message}<div class="empty-cart"><h2>Your cart is empty</h2><p>Boxes and deals you add show up here.</p><a href="/welcome" class="location-button">Find a deal near you</a></div>`;
       return;
     }
     const blocked = cart.some(i => i.problem);
     const fee = (label, value) => (value > 0 ? `<div class="cost-row"><span class="cost-label">${label}</span><span class="cost-value">${money(value)}</span></div>` : '');
-    content.innerHTML = `${message}
+    content.innerHTML = `${message}<div class="cart-layout">
       <div class="order-summary">
         <div class="order-summary-title">Order summary</div>
         <div class="order-items">${cart.map(itemRow).join('')}</div>
@@ -51,11 +53,11 @@
         </div>
       </div>
       <div class="total-section">
-        <div class="total-row"><span class="total-label">Total (charges included)</span><span class="total-amount">${money(totals.total)}</span></div>
+        <div class="total-row"><span class="total-label">Total, fees included</span><span class="total-amount">${money(totals.total)}</span></div>
         <label class="policy-check"><input type="checkbox" id="policyCheck" ${accepted ? 'checked' : ''}><span>I understand: <strong>${esc(latePickupPolicy)}</strong></span></label>
         <button type="button" class="confirm-button" id="confirmButton" ${accepted && !blocked ? '' : 'disabled'}>Continue to payment</button>
         ${blocked ? '<div class="item-problem">Fix the items marked above to continue.</div>' : ''}
-      </div>`;
+      </div></div>`;
   }
 
   async function load() {

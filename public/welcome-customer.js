@@ -37,6 +37,43 @@
     return `<section class="deals-section"><div class="section-header"><h2>${title}</h2>${link}</div>${body}</section>`;
   }
 
+  // The box whose pickup window ends first gets the big card.
+  function featured(box) {
+    return `<section class="feature">
+      ${GR.picture(box, 'feature-photo')}
+      <p class="pickup-info">Closing soon, ${GR.duration(new Date(box.pickupEnd) - Date.now())} left</p>
+      <h3><a href="/vendor-profile?id=${box.vendorId}">${esc(box.vendorName)}: ${esc(box.name)}</a></h3>
+      <p class="pickup-info">Pickup: ${GR.pickupWindow(box.pickupStart, box.pickupEnd)}</p>
+      <div class="price-section">${GR.priceHtml(box)}</div>
+      <div class="card-meta">${GR.metaHtml(box)}</div>
+      ${GR.buyButtons(box)}
+    </section>`;
+  }
+
+  // Premium and dine-in: one table open at a time. Hover opens it on a computer, a tap on a phone.
+  function accordion(items) {
+    const open = Math.max(0, items.findIndex(i => i.id === state.openDish));
+    return `<div class="dine-accordion">${items.map((item, i) => `<article class="dine-panel${i === open ? ' open' : ''}" data-dish="${item.id}">
+      ${GR.picture(item, '')}
+      <button type="button" class="dine-toggle" aria-expanded="${i === open}"><span>${esc(item.name)}</span></button>
+      <div class="dine-body">
+        <h3>${esc(item.name)}</h3>
+        <a href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)}</a>
+        <p>${GR.windowHtml(item)}</p>
+        <div class="price-section">${GR.priceHtml(item)}</div>
+        ${item.servicePercent ? `<p>Includes ${item.servicePercent}% service charge</p>` : ''}
+        ${GR.buyButtons(item)}
+      </div></article>`).join('')}</div>`;
+  }
+
+  function dineSection(items, empty) {
+    const options = { category: 'premium-dine-in', empty };
+    if (state.category !== 'premium-dine-in' || items.length < 2) return section('Premium and dine-in', items, GR.productCard, options);
+    const rest = items.slice(5);
+    return `<section class="deals-section"><h2>Premium and dine-in</h2>${accordion(items.slice(0, 5))}
+      ${rest.length ? `<div class="listing-grid">${rest.map(GR.productCard).join('')}</div>` : ''}</section>`;
+  }
+
   const isGroceryItem = p => p.category === 'grocery';
 
   // The shop cards and the aisle list come from what is on sale right now.
@@ -81,18 +118,21 @@
       .filter(s => allowed(s) && (GR.matches(s, state.term) || withMatch.has(s.id))), storeSort);
     const none = state.term ? 'Nothing matches your search.' : state.favoritesOnly ? 'Nothing here from your favorites right now. Tap a heart to save a store.' : null;
 
+    const soonest = state.category === 'all' && !state.term && GR.sortItems(allBoxes, 'ending')[0];
+    const otherBoxes = allBoxes.filter(b => b !== soonest);
+
     const all = {
       stores: () => section('Restaurants and shops near you', stores, storeCard, { category: 'stores', empty: none || 'No stores near you yet. Try a wider search radius.' }),
-      'mystery-box': () => section('Mystery box deals', allBoxes, GR.boxCard, { category: 'mystery-box', empty: none || 'No mystery boxes near you right now.' }),
+      'mystery-box': () => soonest && !otherBoxes.length ? '' : section('Mystery box deals', otherBoxes, GR.boxCard, { category: 'mystery-box', empty: none || 'No mystery boxes near you right now.' }),
       today: () => section('Today\'s offers', products.filter(p => p.today), GR.productCard, { category: 'today', empty: none || 'No offers for today yet.' }),
-      'premium-dine-in': () => section('Premium and dine-in', products.filter(p => p.isPremium || p.dineIn || p.category === 'premium-dine-in'), GR.productCard, { category: 'premium-dine-in', empty: none || 'No premium dishes near you right now.' }),
+      'premium-dine-in': () => dineSection(products.filter(p => p.isPremium || p.dineIn || p.category === 'premium-dine-in'), none || 'No premium dishes near you right now.'),
       grocery: () => section('Grocery deals', products.filter(p => isGroceryItem(p) && (state.category !== 'grocery' || passesGroceryFilters(p))), GR.productCard,
         { category: 'grocery', empty: none || (state.category === 'grocery' && state.products.some(isGroceryItem) ? 'No groceries match these filters.' : 'No grocery deals near you right now.') }),
       deals: () => section('All deals', products.filter(p => p.savePercent > 0), GR.productCard, { category: 'deals', empty: none || 'No discounted items near you right now.' })
     };
     root.innerHTML = state.category !== 'all' && all[state.category]
       ? all[state.category]()
-      : ['stores', 'mystery-box', 'today', 'premium-dine-in', 'grocery', 'deals'].map(k => all[k]()).join('');
+      : (soonest ? featured(soonest) : '') + ['mystery-box', 'stores', 'today', 'premium-dine-in', 'grocery', 'deals'].map(k => all[k]()).join('');
     document.querySelectorAll('.category-item').forEach(item => {
       const active = item.dataset.category === (all[state.category] && state.category !== 'stores' ? state.category : 'all');
       item.classList.toggle('active', active);
@@ -191,7 +231,19 @@
     item.addEventListener('click', () => show(item.dataset.category));
     item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); show(item.dataset.category); } });
   });
+  function openPanel(panel) {
+    if (!panel || panel.classList.contains('open')) return;
+    state.openDish = Number(panel.dataset.dish);
+    panel.parentElement.querySelectorAll('.dine-panel').forEach(p => {
+      p.classList.toggle('open', p === panel);
+      p.querySelector('.dine-toggle').setAttribute('aria-expanded', String(p === panel));
+    });
+  }
+  if (matchMedia('(hover: hover)').matches) root.addEventListener('mouseover', e => openPanel(e.target.closest('.dine-panel')));
+
   root.addEventListener('click', e => {
+    const toggle = e.target.closest('.dine-toggle');
+    if (toggle) openPanel(toggle.parentElement);
     const more = e.target.closest('[data-show]');
     const heart = e.target.closest('[data-favorite]');
     if (more) show(more.dataset.show);

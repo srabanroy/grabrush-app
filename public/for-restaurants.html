@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>GrabRush for restaurants and shops</title>
+  <meta name="description" content="Sell what's left at closing time and fill quiet tables with GrabRush.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <header class="site-nav"><div class="in">
+    <a href="/" class="site-brand">GrabRush</a>
+    <a href="/login">Sign in</a>
+  </div></header>
+
+  <main>
+    <section class="sell"><div class="in">
+      <div class="sell-text">
+        <h1>Sell it tonight, not tomorrow's trash</h1>
+        <p>Put what's left into surprise boxes, set your price and pickup time, and customers come to you before closing.</p>
+        <a class="cta" href="/verify-email">Sign up your store</a>
+      </div>
+      <div class="shelf" id="shelf">
+        <div class="shelf-side unsold"><strong>Closing time, unsold</strong><div class="shelf-items" aria-hidden="true"></div></div>
+        <div class="shelf-side sold"><strong>Boxed up, picked up</strong><div class="shelf-items" aria-hidden="true"></div></div>
+        <div class="shelf-bar"></div>
+        <input type="range" min="0" max="100" value="50" aria-label="Compare the shelf without and with GrabRush">
+      </div>
+    </div></section>
+
+    <section class="in steps">
+      <h2>What you can sell</h2>
+      <dl>
+        <div><dt>Surprise boxes</dt><dd>You choose what goes in and how many. Sales stop at the limit or at closing.</dd></div>
+        <div><dt>Quiet tables</dt><dd>Discount a dish for the hours you pick. Guests pay in advance and eat in.</dd></div>
+        <div><dt>Groceries</dt><dd>Mark down items before their date. We stop selling them when they get too close.</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="site-foot"><div class="in">
+    <span class="site-brand">GrabRush</span>
+    <a href="/">For customers</a><a href="/login">Sign in</a><a href="/verify-email">Sign up</a>
+  </div></footer>
+
+  <script>
+    const fill = (selector, dishes) => { document.querySelector(selector).innerHTML = dishes.map(d => `<img src="/dishes/${d}.svg" alt="">`).join(''); };
+    fill('.unsold .shelf-items', ['loaf', 'croissant', 'donut', 'muffin', 'tart', 'loaf', 'croissant', 'pizza', 'donut']);
+    fill('.sold .shelf-items', Array(9).fill('box'));
+    const shelf = document.getElementById('shelf');
+    shelf.querySelector('input').addEventListener('input', e => shelf.style.setProperty('--x', `${e.target.value}%`));
+  </script>
+</body>
+</html>

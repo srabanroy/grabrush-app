@@ -3,33 +3,19 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Grabrush - Vendor Profile</title>
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>GrabRush - Store</title>
   <link rel="stylesheet" href="/style.css" />
-  <style>
-    body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
-    .profile-container { max-width: 980px; margin: 0 auto; padding: 24px 16px 80px; }
-    .profile-header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:16px; }
-    .back-link { color:#4CAF50; text-decoration:none; font-weight:600; }
-    .vendor-card { background:#fff; border:1px solid #e0e0e0; border-radius:12px; padding:16px; box-shadow:0 2px 8px rgba(0,0,0,0.05); }
-    .vendor-name { font-size:22px; font-weight:700; margin:0 0 6px; }
-    .vendor-meta { color:#666; font-size:14px; margin:0; }
-    .section-title { font-size:18px; font-weight:700; margin:24px 0 12px; }
-  </style>
 </head>
 <body>
-  <div class="profile-container">
-    <div class="profile-header">
-      <a class="back-link" href="/welcome">← Back to Home</a>
-      <a class="back-link" href="/cart">Cart</a>
-    </div>
-
-    <div class="vendor-card">
-      <h1 class="vendor-name" id="vendorName">Store</h1>
+  <div class="app-container">
+    <header class="app-header"><div class="header-top"><div>
+      <h1 class="store-title" id="vendorName">Store</h1>
       <p class="vendor-meta" id="vendorLocation"></p>
       <p class="vendor-meta" id="vendorContact"></p>
-    </div>
-
-    <div id="storeListings"><p class="listing-empty">Loading…</p></div>
+    </div></div></header>
+    <main class="main-content" id="storeListings"><p class="listing-empty">Loading…</p></main>
+    <nav class="bottom-nav" data-nav="home"></nav>
   </div>
   <script src="/common.js"></script>
   <script>

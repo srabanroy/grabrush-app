@@ -3,158 +3,26 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
     <title>GrabRush - Find Nearby Stores</title>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="/style.css">
-    <style>
-        body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
-        #map {
-            height: 500px;
-            width: 100%;
-            border-radius: 10px;
-            margin-bottom: 20px;
-            border: 2px solid #ddd;
-        }
-        
-        .radius-control {
-            background: white;
-            padding: 20px;
-            border-radius: 10px;
-            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
-            margin-bottom: 20px;
-        }
-        
-        .radius-control h3 {
-            margin: 0 0 15px 0;
-            color: #333;
-        }
-        
-        .radius-slider {
-            width: 100%;
-            height: 8px;
-            border-radius: 5px;
-            background: #ddd;
-            outline: none;
-            -webkit-appearance: none;
-        }
-        
-        .radius-slider::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            appearance: none;
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background: #4CAF50;
-            cursor: pointer;
-        }
-        
-        .radius-slider::-moz-range-thumb {
-            width: 20px;
-            height: 20px;
-            border-radius: 50%;
-            background: #4CAF50;
-            cursor: pointer;
-            border: none;
-        }
-        
-        .radius-value {
-            text-align: center;
-            margin-top: 10px;
-            font-size: 18px;
-            font-weight: bold;
-            color: #4CAF50;
-        }
-        
-        .stores-list {
-            display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-            gap: 20px;
-            margin-top: 20px;
-        }
-        
-        .store-card {
-            background: white;
-            padding: 15px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            border-left: 4px solid #4CAF50;
-            position: relative;
-        }
-        
-        .heart-icon {
-            position: absolute;
-            top: 15px;
-            right: 15px;
-            font-size: 24px;
-            cursor: pointer;
-            transition: transform 0.2s;
-            z-index: 10;
-        }
-        
-        .heart-icon:hover {
-            transform: scale(1.2);
-        }
-        
-        .heart-icon.unfilled {
-            color: white;
-            text-shadow: 0 0 2px rgba(0,0,0,0.3);
-        }
-        
-        .heart-icon.filled {
-            color: #e91e63;
-        }
-        
-        .store-card h4 {
-            margin: 0 0 8px 0;
-            color: #333;
-        }
-        
-        .store-type {
-            display: inline-block;
-            padding: 4px 8px;
-            background: #e3f2fd;
-            color: #1976d2;
-            border-radius: 4px;
-            font-size: 12px;
-            margin-bottom: 8px;
-        }
-        
-        .store-type.restaurant {
-            background: #fff3e0;
-            color: #e65100;
-        }
-        
-        .store-distance {
-            color: #666;
-            font-size: 14px;
-            margin-top: 8px;
-        }
-        
-        .error-message {
-            background-color: #f8d7da;
-            color: #721c24;
-            padding: 15px;
-            border-radius: 5px;
-            margin-bottom: 20px;
-            text-align: center;
-        }
-    </style>
 </head>
 <body>
     <div class="app-container">
         <header class="app-header">
             <div class="header-top">
-                <h1 style="color: white; font-size: 18px; margin: 0;" id="location-header-text">Hi there! See what's available near you</h1>
+                <h1 class="page-title">Stores near you</h1>
             </div>
         </header>
         
-        <main class="main-content" style="padding: 16px;">
+        <main class="main-content">
             <div id="error-message" class="error-message" style="display: none;"></div>
             
             <div id="map"></div>
             
             <div class="radius-control">
-                <h3>Search Radius</h3>
+                <h3>Search radius</h3>
                 <input type="range" id="radiusSlider" class="radius-slider" min="1" max="25" value="10" step="1" aria-label="Search radius in miles">
                 <div class="radius-value">
                     <span id="radiusValue">10</span> miles
@@ -169,33 +37,7 @@
             </div>
         </main>
         
-        <nav class="bottom-nav">
-            <a href="/welcome" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Home</span>
-            </a>
-            <a href="/cart" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Cart</span>
-            </a>
-            <a href="/favorites" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M20.84 4.61a5.5 5.5 0 00-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 00-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 000-7.78z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <span>Favourites</span>
-            </a>
-            <a href="/account" class="nav-item">
-                <svg class="nav-icon" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                    <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="12" cy="7" r="4" stroke="currentColor" stroke-width="2"/>
-                </svg>
-                <span>Account</span>
-            </a>
-        </nav>
+        <nav class="bottom-nav" data-nav="home"></nav>
     </div>
 
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -218,14 +60,14 @@
                 map = L.map('map');
                 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(map);
                 markers = L.layerGroup().addTo(map);
-                L.marker([here.lat, here.lng], { icon: pin('#d32f2f') }).addTo(map).bindPopup('You are here');
+                L.marker([here.lat, here.lng], { icon: pin('#123A22') }).addTo(map).bindPopup('You are here');
             }
             if (circle) circle.remove();
-            circle = L.circle([here.lat, here.lng], { color: '#4CAF50', fillOpacity: 0.12, radius: GR.radius() * 1609.34 }).addTo(map);
+            circle = L.circle([here.lat, here.lng], { color: '#0B7A3B', fillOpacity: 0.12, radius: GR.radius() * 1609.34 }).addTo(map);
             map.fitBounds(circle.getBounds(), { padding: [20, 20], animate: false });
             markers.clearLayers();
             GR.nearby(stores, here).filter(s => s.distance !== null).forEach(s => {
-                L.marker([s.lat, s.lng], { icon: pin(s.type === 'grocery' ? '#1565c0' : '#ef6c00') }).addTo(markers)
+                L.marker([s.lat, s.lng], { icon: pin(s.type === 'grocery' ? '#0B7A3B' : '#C8401A') }).addTo(markers)
                     .bindPopup(`<a href="/vendor-profile?id=${s.id}"><b>${GR.esc(s.name)}</b></a><br>${s.distance.toFixed(1)} miles away${s.type === 'grocery' ? `<br><a href="/welcome?category=grocery&shop=${s.id}">See groceries here</a>` : ''}`);
             });
         }
@@ -237,7 +79,7 @@
             storesList.innerHTML = near.length ? near.map(s => {
                 const saved = favorites.some(f => f.name === s.name);
                 return `<div class="store-card">
-                    <button type="button" class="heart-icon" style="border:none;background:none;font-size:24px;color:#c2185b;cursor:pointer" data-id="${s.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove' : 'Save'} ${GR.esc(s.name)}">${saved ? '♥' : '♡'}</button>
+                    <button type="button" class="heart-icon" data-id="${s.id}" aria-pressed="${saved}" aria-label="${saved ? 'Remove' : 'Save'} ${GR.esc(s.name)}">${saved ? '♥' : '♡'}</button>
                     <span class="store-type ${s.type}">${s.type === 'grocery' ? 'Grocery' : 'Restaurant'}</span>
                     <h4><a href="/vendor-profile?id=${s.id}">${GR.esc(s.name)}</a></h4>
                     <div class="store-distance">${s.distance === null ? GR.esc(s.address) : `${s.distance.toFixed(1)} miles away`}</div>
@@ -263,7 +105,6 @@
         });
 
         (async () => {
-            GR.request('/api/user-info').then(d => { document.getElementById('location-header-text').textContent = `Hi ${d.firstName}! See what's available near you`; }).catch(() => {});
             try {
                 [stores, favorites] = await Promise.all([
                     GR.request('/api/listings').then(d => d.stores), GR.request('/api/favorites').then(d => d.favorites)]);

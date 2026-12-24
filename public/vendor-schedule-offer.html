@@ -3,14 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
   <title>Offers - GrabRush</title>
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/vendor.css">
   <link rel="stylesheet" href="/vendor-offers.css">
 </head>
 <body>
-  <main class="offers-page">
-    <a href="/vendor/dashboard" class="offers-back">← Dashboard</a>
-    <h1>Offers</h1>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Offers</h1></div></header>
+  <main class="main-content narrow offers-page">
 
     <form id="offerForm" class="offers-panel" novalidate>
       <h2 id="formTitle">New offer</h2>
@@ -62,12 +64,8 @@
     <section class="offers-panel"><h2>Live and scheduled</h2><div id="activeOffers"></div></section>
     <section class="offers-panel"><h2>History</h2><div id="offerHistory"></div></section>
   </main>
-  <nav class="bottom-nav">
-    <a href="/vendor/dashboard" class="nav-item"><span>Home</span></a>
-    <a href="/vendor/orders-page" class="nav-item"><span>Orders</span></a>
-    <a href="/vendor/products-page" class="nav-item"><span>Products</span></a>
-    <a href="/vendor/account" class="nav-item"><span>Account</span></a>
-  </nav>
+  </div>
+  <nav class="bottom-nav" data-nav="vendor-home"></nav>
   <script src="/common.js"></script>
   <script src="/vendor-offers.js"></script>
 </body>
