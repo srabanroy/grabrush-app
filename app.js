@@ -10,21 +10,30 @@ const rateLimit = require('express-rate-limit');
 const logger = require('./src/logger');
 const { currentStaff, can } = require('./src/staff');
 
+const { guardUploads } = require('./src/uploads');
+const { DatabaseSessionStore } = require('./src/sessionStore');
+const { sessionSecret, trustProxy } = require('./src/config');
+
 const app = express();
+// Behind a hosting proxy, the visitor's address and HTTPS are only known from what the proxy passes on.
+app.set('trust proxy', trustProxy());
 const PORT = process.env.PORT || 9000;
 
 // Middleware
 app.post('/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
+app.use('/uploads', guardUploads);
 app.use(express.static('public'));
 
 // Session middleware
+const sessionStore = new DatabaseSessionStore();
 app.use(session({
-  secret: 'grabush-secret-key',
+  store: sessionStore,
+  secret: sessionSecret(),
   resave: false,
   saveUninitialized: false,
-  cookie: { secure: process.env.NODE_ENV === 'production', httpOnly: true, sameSite: 'lax', maxAge: 24 * 60 * 60 * 1000 }
+  cookie: { secure: process.env.NODE_ENV === 'production' ? true : 'auto', httpOnly: true, sameSite: 'lax', maxAge: 24 * 60 * 60 * 1000 }
 }));
 
 // Rate limiters (kept central)
@@ -111,6 +120,7 @@ async function start() {
   await initDatabase();
   // Releases unpaid checkouts and retries failed refunds.
   setInterval(sweep, 60 * 1000).unref();
+  setInterval(() => sessionStore.removeExpired().catch(error => logger.error('Removing old sessions failed', error)), 3600000).unref();
 }
 
 if (require.main === module) {

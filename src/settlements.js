@@ -17,6 +17,9 @@ const logEvent = (db, id, event, message, staff) => db.execute(
   'INSERT INTO settlement_events (settlement_id, event, message, staff_name, created_at) VALUES (?, ?, ?, ?, ?)',
   [id, event, message ? String(message).slice(0, 500) : null, staff ? staff.name : null, new Date()]);
 
+// Why a vendor can't be paid now, or null.
+const blockedReason = vendor => (vendor.suspended_at ? 'The vendor is suspended' : !vendor.approved_at ? 'The vendor is not approved yet' : null);
+
 // An order is settled once its pickup day is over and no refund is on its way.
 async function createSettlements(periodDate) {
   const cutoff = zonedTime(addDays(periodDate, 1), '00:00', DEFAULT_TIME_ZONE);
@@ -45,8 +48,8 @@ async function createSettlements(periodDate) {
         const percent = vendor.commission_percent === null ? standard.percent : Number(vendor.commission_percent);
         const commission = Math.round(net * percent / 100);
         const payout = net - commission;
-        const held = payout > 0 && vendor.suspended_at;
-        const status = payout === 0 ? 'paid' : held ? 'held' : 'pending';
+        const heldBecause = payout > 0 && blockedReason(vendor);
+        const status = payout === 0 ? 'paid' : heldBecause ? 'held' : 'pending';
         const now = new Date();
         const [result] = await db.execute(
           `INSERT INTO settlements (vendor_id, period_date, sales, refunds, commission_percent, commission, payout, status, next_attempt_at, created_at, paid_at)
@@ -54,7 +57,7 @@ async function createSettlements(periodDate) {
           [vendorId, periodDate, money(sales), money(refunds), percent, money(commission), money(payout), status, now, now, payout === 0 ? now : null]);
         await db.query('INSERT INTO settlement_items (transaction_id, settlement_id) VALUES ?', [rows.map(r => [r.id, result.insertId])]);
         await logEvent(db, result.insertId, 'created', payout === 0 ? 'Nothing to pay out' : `$${money(payout)} to pay`);
-        if (held) await logEvent(db, result.insertId, 'held', 'The vendor is suspended');
+        if (heldBecause) await logEvent(db, result.insertId, 'held', heldBecause);
         created.push(result.insertId);
       }
       await db.commit();
@@ -76,11 +79,12 @@ async function payOne(id, staff = null) {
        AND (status IN ('pending') OR (status = 'processing' AND next_attempt_at <= ?))`, [new Date(now.getTime() + 15 * MINUTE), id, now]);
   if (!claimed.affectedRows) return;
   const [[row]] = await pool.execute(
-    `SELECT s.*, v.payout_account, v.email, v.business_name, v.suspended_at FROM settlements s JOIN vendors v ON v.id = s.vendor_id WHERE s.id = ?`, [id]);
+    `SELECT s.*, v.payout_account, v.email, v.business_name, v.suspended_at, v.approved_at FROM settlements s JOIN vendors v ON v.id = s.vendor_id WHERE s.id = ?`, [id]);
   const provider = getProvider();
   try {
-    if (row.suspended_at || (provider.needsPayoutAccount && !row.payout_account)) {
-      const reason = row.suspended_at ? 'The vendor is suspended' : 'The vendor has no payout account yet';
+    const blocked = blockedReason(row);
+    if (blocked || (provider.needsPayoutAccount && !row.payout_account)) {
+      const reason = blocked || 'The vendor has no payout account yet';
       await pool.execute("UPDATE settlements SET status = 'held', attempts = attempts - 1, last_error = ? WHERE id = ?", [reason, id]);
       await logEvent(pool, id, 'held', reason, staff);
       return;

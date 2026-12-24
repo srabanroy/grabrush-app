@@ -168,8 +168,12 @@ router.get('/api/rewards', api(req => referrals.customerRewards(req.session.user
 router.post('/api/rewards/claim', api(req => referrals.claimPromo(req.session.userId, req.body.code)));
 
 router.get('/r/:code', (req, res) => {
-  if (/^[0-9a-f]{10}$/.test(req.params.code)) req.session.referralCode = req.params.code;
-  res.redirect('/verify-email');
+  if (!/^[0-9a-f]{10}$/.test(req.params.code)) return res.redirect('/verify-email');
+  req.session.referralCode = req.params.code;
+  req.session.save(error => {
+    if (error) logger.error('Saving the referral link failed', error);
+    res.redirect('/verify-email');
+  });
 });
 
 // Mounted before the JSON body parser, because the signature covers the raw body.

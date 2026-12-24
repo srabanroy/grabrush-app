@@ -1,7 +1,5 @@
 const express = require('express');
-const fs = require('fs');
 const path = require('path');
-const multer = require('multer');
 const { body, validationResult } = require('express-validator');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
@@ -12,6 +10,7 @@ const { AdminError } = require('./staff');
 const { isGrocery, freshEnough } = require('./listings');
 const { validTimeZone, isCalendarDate, dateOnly } = require('./dates');
 const { notify, listNotifications, markAllRead } = require('./notifications');
+const { PHOTO_URL, photoUpload, removePhoto } = require('./uploads');
 
 const router = express.Router();
 
@@ -27,52 +26,14 @@ function sendVendorPage(res, filename){
   res.sendFile(path.join(__dirname, '..', 'public', filename));
 }
 
-const productUploadsDir = path.join(__dirname, '..', 'public', 'uploads', 'products');
-fs.mkdirSync(productUploadsDir, { recursive: true });
-
-const allowedProductImageMimeTypes = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif'
-]);
-
-const productImageStorage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, productUploadsDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase() || '.jpg';
-    const uniqueSuffix = `${Date.now()}-${Math.round(Math.random() * 1e9)}`;
-    cb(null, `${uniqueSuffix}${ext}`);
-  }
-});
-
-const uploadProductImage = multer({
-  storage: productImageStorage,
-  limits: { fileSize: 5 * 1024 * 1024 },
-  fileFilter: (_req, file, cb) => {
-    if (allowedProductImageMimeTypes.has(file.mimetype)) {
-      return cb(null, true);
-    }
-    cb(new Error('Only JPG, PNG, WEBP, and GIF images are allowed'));
-  }
-});
-
-function handleProductImageUpload(req, res, next) {
-  uploadProductImage.single('image_file')(req, res, (err) => {
-    if (!err) return next();
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
-      return res.status(400).json({ success: false, error: 'Image must be 5 MB or smaller' });
-    }
-    return res.status(400).json({ success: false, error: err.message || 'Invalid image upload' });
-  });
-}
+const handleProductImageUpload = photoUpload('image_file', 'products', 5);
 
 // Browsers send pickup times as UTC. An empty value clears the time.
 function toDate(value) {
   return value ? new Date(value) : null;
 }
 
-const isImageUrl = value => /^(https?:\/\/|\/uploads\/)/i.test(value);
+const isImageUrl = value => /^https?:\/\//i.test(value);
 
 function pickupWindowError(start, end) {
   if (start && end && new Date(end) <= new Date(start)) return 'Pickup must end after it starts';
@@ -129,16 +90,14 @@ function normalizeBoolean(value) {
   return value === true || value === 'true' || value === '1' || value === 1;
 }
 
-function removeUploadedFile(file) {
-  if (!file || !file.path) return;
-  fs.promises.unlink(file.path).catch(() => {});
+// Removes a product's old photo, unless something else still shows it.
+async function removeUnusedPhoto(url) {
+  if (!url) return;
+  const used = await executeQuery(
+    'SELECT 1 FROM products WHERE image_url = ? UNION ALL SELECT 1 FROM mystery_boxes WHERE image_url = ? UNION ALL SELECT 1 FROM vendors WHERE logo_url = ? LIMIT 1', [url, url, url]);
+  if (used.success && !used.data.length) removePhoto(url);
 }
 
-function removeLocalProductImage(imageUrl) {
-  if (!imageUrl || typeof imageUrl !== 'string' || !imageUrl.startsWith('/uploads/products/')) return;
-  const imagePath = path.join(__dirname, '..', 'public', imageUrl.replace(/^\//, ''));
-  fs.promises.unlink(imagePath).catch(() => {});
-}
 router.get('/dashboard', requireVendor, (req, res) => sendVendorPage(res, 'vendor-dashboard.html'));
 router.get('/orders-page', requireVendor, (req, res) => sendVendorPage(res, 'vendor-orders.html'));
 router.get('/products-page', requireVendor, (req, res) => sendVendorPage(res, 'vendor-products.html'));
@@ -168,7 +127,7 @@ router.post('/products',
       const vendorId = req.session.userId;
       const errors = validationResult(req);
       if (!errors.isEmpty()) {
-        removeUploadedFile(req.file);
+        removePhoto(req.photoUrl);
         return res.status(400).json({
           success: false,
           error: 'Validation failed',
@@ -184,10 +143,10 @@ router.post('/products',
         || groceryError(req.body, await storeTimeZone(vendorId, req.body.time_zone));
       const dineIn = normalizeBoolean(req.body.dine_in_enabled);
       if (windowError || (image_url && !isImageUrl(image_url))) {
-        removeUploadedFile(req.file);
+        removePhoto(req.photoUrl);
         return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
       }
-      const resolvedImageUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || null);
+      const resolvedImageUrl = req.photoUrl || image_url || null;
       const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, expiry_date,
         dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
       const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
@@ -195,13 +154,13 @@ router.post('/products',
         dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent) || 0 : 0];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
-        removeUploadedFile(req.file);
+        removePhoto(req.photoUrl);
         return res.status(500).json({ success: false, error: result.error });
       }
       const productResult = await executeQuery('SELECT * FROM products WHERE id = ?', [result.data.insertId]);
       res.status(201).json({ success: true, data: productResult.data[0] });
     } catch (error) {
-      removeUploadedFile(req.file);
+      removePhoto(req.photoUrl);
       logger.error('Create product error', error);
       res.status(500).json({ success: false, error: 'Failed to create product' });
     }
@@ -225,7 +184,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
     const vendorId = req.session.userId; const productId = req.params.id;
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-      removeUploadedFile(req.file);
+      removePhoto(req.photoUrl);
       return res.status(400).json({
         success: false,
         error: 'Validation failed',
@@ -234,7 +193,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
     }
     const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) {
-      removeUploadedFile(req.file);
+      removePhoto(req.photoUrl);
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
@@ -243,8 +202,8 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
     if (!windowError && ['category', 'brand', 'expiry_date'].some(f => req.body[f] !== undefined)) {
       windowError = groceryError({ ...existingProduct, ...req.body }, await storeTimeZone(vendorId, req.body.time_zone));
     }
-    if (windowError || (req.body.image_url && !isImageUrl(req.body.image_url))) {
-      removeUploadedFile(req.file);
+    if (windowError || (req.body.image_url && req.body.image_url !== existingProduct.image_url && !isImageUrl(req.body.image_url))) {
+      removePhoto(req.photoUrl);
       return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
     }
     const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'];
@@ -260,7 +219,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       }
     });
     let nextImageUrl;
-    if (req.file) nextImageUrl = `/uploads/products/${req.file.filename}`;
+    if (req.photoUrl) nextImageUrl = req.photoUrl;
     else if (req.body.image_url !== undefined) nextImageUrl = req.body.image_url || null;
     if (nextImageUrl !== undefined) {
       updates.push('image_url = ?');
@@ -271,16 +230,16 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
     const q = `UPDATE products SET ${updates.join(', ')} WHERE id = ?`;
     const upd = await executeQuery(q, params);
     if(!upd.success) {
-      removeUploadedFile(req.file);
+      removePhoto(req.photoUrl);
       return res.status(500).json({ success:false, error:upd.error });
     }
     const fresh = await executeQuery('SELECT * FROM products WHERE id = ?', [productId]);
     if (nextImageUrl !== undefined && nextImageUrl !== existingProduct.image_url) {
-      removeLocalProductImage(existingProduct.image_url);
+      await removeUnusedPhoto(existingProduct.image_url);
     }
     res.json({ success:true, data:fresh.data[0] });
   } catch(err){
-    removeUploadedFile(req.file);
+    removePhoto(req.photoUrl);
     logger.error('Update product error', err);
     res.status(500).json({ success:false, error:'Failed to update product' });
   }
@@ -294,7 +253,7 @@ router.delete('/products/:id', requireVendor, async (req, res) => {
     if(!verify.success || verify.data.length === 0) return res.status(404).json({ success:false, error:'Product not found' });
     const del = await executeQuery('DELETE FROM products WHERE id = ?', [productId]);
     if(!del.success) return res.status(500).json({ success:false, error:del.error });
-    removeLocalProductImage(verify.data[0].image_url);
+    await removeUnusedPhoto(verify.data[0].image_url);
     res.json({ success:true, data:{ id: productId, deleted:true } });
   } catch(err){
     logger.error('Delete product error', err);
@@ -582,7 +541,7 @@ router.get('/settlements/:id', requireVendor, offerApi(async req => {
 router.get('/account/summary', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId;
-    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact, business_type, logo_url, lat, lng, closing_time, dine_in_refund_percent FROM vendors WHERE id = ?', [vendorId]);
+    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact, business_type, logo_url, lat, lng, closing_time, dine_in_refund_percent, approved_at FROM vendors WHERE id = ?', [vendorId]);
     if(!vendorInfo.success || vendorInfo.data.length === 0) return res.status(404).json({ success:false, error:'Vendor not found' });
     const [totalOrders, monthlyEarnings, pendingOrders] = await Promise.all([
       executeQuery(`SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER}`, [vendorId]),
@@ -604,7 +563,7 @@ router.put('/account', requireVendor, [
   body('business_type').isIn(['restaurant', 'grocery']).withMessage('Choose restaurant or grocery'),
   body('closing_time').optional({ checkFalsy: true }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Closing time is not valid'),
   body('dine_in_refund_percent').optional().isInt({ min: config.minDineInRefundPercent, max: 100 }).withMessage(`Dine-in refund must be between ${config.minDineInRefundPercent} and 100 percent`),
-  body('logo_url').optional({ checkFalsy: true }).custom(isImageUrl).withMessage('Logo URL must start with http:// or https://'),
+  body('logo_url').optional({ checkFalsy: true }).custom(value => isImageUrl(value) || PHOTO_URL.test(value)).withMessage('Logo URL must start with http:// or https://'),
   body('lat').optional({ checkFalsy: true }).isFloat({ min: -90, max: 90 }).withMessage('Latitude is not valid'),
   body('lng').optional({ checkFalsy: true }).isFloat({ min: -180, max: 180 }).withMessage('Longitude is not valid')
 ], async (req, res) => {

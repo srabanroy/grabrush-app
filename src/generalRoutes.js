@@ -1,34 +1,13 @@
 const express = require('express');
 const path = require('path');
-const fs = require('fs');
-const multer = require('multer');
 const router = express.Router();
 const { executeQuery } = require('../database');
+const { photoUpload, removePhoto } = require('./uploads');
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-const avatarDir = path.join(__dirname, '..', 'public', 'uploads', 'avatars');
-if (!fs.existsSync(avatarDir)) {
-  fs.mkdirSync(avatarDir, { recursive: true });
-}
-
-const avatarStorage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, avatarDir),
-  filename: (req, file, cb) => {
-    const ext = path.extname(file.originalname) || '.png';
-    cb(null, `avatar-${req.session.userId}-${Date.now()}${ext}`);
-  }
-});
-
-const uploadAvatar = multer({
-  storage: avatarStorage,
-  fileFilter: (req, file, cb) => {
-    if (!file.mimetype.startsWith('image/')) return cb(new Error('Invalid file type'));
-    cb(null, true);
-  },
-  limits: { fileSize: 2 * 1024 * 1024 }
-});
+const uploadAvatar = photoUpload('avatar', 'avatars', 2);
 
 // Welcome page after successful login
 router.get('/welcome', (req, res) => {
@@ -409,16 +388,19 @@ router.get('/account', (req, res) => {
 });
 
 // Upload avatar
-router.post('/api/profile/avatar', uploadAvatar.single('avatar'), async (req, res) => {
-  if (!req.session.userId) return res.status(401).send('Unauthorized');
-  if (!req.file) return res.status(400).send('No file uploaded');
-  const avatarUrl = `/uploads/avatars/${req.file.filename}`;
-  try {
-    await executeQuery('UPDATE users SET avatar_url = ? WHERE id = ?', [avatarUrl, req.session.userId]);
-    res.redirect('/account');
-  } catch (error) {
-    res.status(500).send('Failed to update avatar');
+const requireSignIn = (req, res, next) => (req.session.userId ? next() : res.status(401).send('Unauthorized'));
+router.post('/api/profile/avatar', requireSignIn, uploadAvatar, async (req, res) => {
+  if (!req.photoUrl) return res.status(400).send('No file uploaded');
+  // Customers and vendors are numbered separately, so the same id can be two different people.
+  const [table, column] = req.session.userType === 'vendor' ? ['vendors', 'logo_url'] : ['users', 'avatar_url'];
+  const before = await executeQuery(`SELECT ${column} AS url FROM ${table} WHERE id = ?`, [req.session.userId]);
+  const saved = await executeQuery(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [req.photoUrl, req.session.userId]);
+  if (!saved.success) {
+    removePhoto(req.photoUrl);
+    return res.status(500).send('Failed to update avatar');
   }
+  if (table === 'users' && before.success && before.data.length) removePhoto(before.data[0].url);
+  res.redirect('/account');
 });
 
 module.exports = router;

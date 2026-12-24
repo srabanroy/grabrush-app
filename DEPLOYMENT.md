@@ -8,8 +8,9 @@
 3. Connect your repository
 4. Add environment variables:
    - NODE_ENV=production
+   - SESSION_SECRET=at-least-32-random-characters
    - EMAIL_USER=grabrushshop@gmail.com
-   - EMAIL_PASS=enfi eqfq jtik xvis
+   - EMAIL_PASS=your-gmail-app-password
    - DB_HOST=your-railway-db-host
    - DB_USER=your-railway-db-user
    - DB_PASSWORD=your-railway-db-password
@@ -19,7 +20,7 @@
 ### Option 2: Heroku
 1. Install Heroku CLI
 2. Create Heroku app: `heroku create grabrush-shop`
-3. Add environment variables: `heroku config:set NODE_ENV=production EMAIL_USER=grabrushshop@gmail.com EMAIL_PASS="enfi eqfq jtik xvis"`
+3. Add environment variables: `heroku config:set NODE_ENV=production EMAIL_USER=grabrushshop@gmail.com EMAIL_PASS=your-gmail-app-password`
 4. Deploy: `git push heroku main`
 
 ### Option 3: DigitalOcean App Platform
@@ -39,12 +40,15 @@
 ```bash
 NODE_ENV=production
 EMAIL_USER=grabrushshop@gmail.com
-EMAIL_PASS=enfi eqfq jtik xvis
+EMAIL_PASS=your-gmail-app-password
 DB_HOST=your-production-db-host
 DB_USER=your-production-db-user
 DB_PASSWORD=your-production-db-password
 DB_NAME=your-production-db-name
-SESSION_SECRET=your-secure-session-secret
+SESSION_SECRET=at-least-32-random-characters
+PUBLIC_URL=https://grabrush.shop
+STRIPE_SECRET_KEY=your-stripe-key
+TRUST_PROXY=1
 ```
 
 ### 3. Domain Configuration

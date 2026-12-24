@@ -81,6 +81,7 @@
       + numbers([['orders today', data.ordersToday], 'salesToday' in data && ['sales today', money(data.salesToday)], ['customers', data.customers], ['vendors', data.vendors]])
       + `<div class="panel"><h2>Needs attention</h2>
         <p><a href="#inbox?status=open">${plural(data.inbox.needReply, 'conversation')} waiting for a reply</a></p>
+        ${data.storesWaiting ? `<p><a href="#contacts?type=vendor">${plural(data.storesWaiting, 'store')} waiting for approval</a></p>` : ''}
         ${'payoutsWaiting' in data ? `<p><a href="#payouts">${plural(data.payoutsWaiting, 'payout')} failed or on hold</a></p>` : ''}
         <p class="muted">Typical time to a first reply, last 30 days: ${reply === null ? 'no replies yet' : GR.duration(reply * 60000)}</p></div>`;
   }
@@ -121,7 +122,7 @@
         <label>Tag<select name="tag">${options([['', 'Any'], ...tags], params.tag)}</select></label>`)
       + table(['Name', 'Type', 'Phone', 'Tags', '#Orders', '#Total', ''], list.map(c => [
         td(`<a href="#contacts/${c.type}/${c.id}">${esc(c.name || c.email)}</a><br><span class="muted">${esc(c.email)}</span>`), td(c.type), td(esc(c.phone), 'nowrap'),
-        td(c.tags.map(t => pill(t)).join(' ')), td(c.orders, 'num'), td(money(c.total), 'num'), td(c.suspended ? pill('suspended') : '')
+        td(c.tags.map(t => pill(t)).join(' ')), td(c.orders, 'num'), td(money(c.total), 'num'), td(c.suspended ? pill('suspended') : c.waiting ? pill('pending', 'needs approval') : '')
       ]), 'Nobody matches.');
     on('[data-new]', el => newContact(el.dataset.new));
   }
@@ -135,8 +136,8 @@
       'commissionPercent' in c && ['Commission', c.commissionPercent === null ? `${c.defaultCommission}% (standard)` : `${c.commissionPercent}%`],
       'payoutAccount' in c && ['Payout account', esc(c.payoutAccount) || 'Not set']].filter(Boolean);
     main.innerHTML = `<p class="no-print"><a href="#contacts">All customers and vendors</a></p>`
-      + head(`${esc(c.name || c.email)} ${c.suspended ? pill('suspended', deleted ? 'deleted' : 'suspended') : ''}`, `${can('accounts.manage') && !deleted ? `
-        <button class="btn" data-edit>Edit</button><button class="btn" data-suspend>${c.suspended ? 'Restore' : 'Suspend'}</button><button class="btn danger" data-delete>Delete</button>` : ''}
+      + head(`${esc(c.name || c.email)} ${c.suspended ? pill('suspended', deleted ? 'deleted' : 'suspended') : c.approved === false ? pill('pending', 'needs approval') : ''}`, `${can('accounts.manage') && !deleted ? `
+        ${c.approved === false ? '<button class="btn main" data-approve>Approve store</button>' : ''}<button class="btn" data-edit>Edit</button><button class="btn" data-suspend>${c.suspended ? 'Restore' : 'Suspend'}</button><button class="btn danger" data-delete>Delete</button>` : ''}
         <button class="btn" data-print>Print or save as PDF</button>`)
       + `<div class="two"><section class="panel"><h2>History</h2>${timeline.length ? `<ol class="timeline">${timeline.map(t => `<li>
           <strong>${t.threadId ? `<a href="#inbox/${t.threadId}">${esc(t.title)}</a>` : esc(t.title)}</strong> <span class="muted">${when(t.at)}</span>${t.body ? `<p>${esc(t.body)}</p>` : ''}</li>`).join('')}</ol>` : '<p class="muted">Nothing yet. Orders, emails and messages show up here on their own.</p>'}</section>
@@ -147,6 +148,10 @@
           <button class="btn main">Add</button></form></section>`}</div></div>`;
     on('[data-print]', () => window.print());
     on('[data-edit]', () => ask({ title: `Edit ${c.name}`, fields: contactFields(type, c), run: async v => { await call(path, 'PUT', v); render(); } }));
+    on('[data-approve]', () => ask({
+      title: `Approve ${c.name}?`, text: 'Customers can see and buy its items, and it can be paid. Check that the business is real first.', button: 'Approve store',
+      run: async () => { await call(`${path}/approve`, 'POST', {}); toast('Store approved'); render(); }
+    }));
     on('[data-suspend]', () => ask(c.suspended
       ? { title: `Restore ${c.name}?`, text: 'They can sign in again.', button: 'Restore', run: async () => { await call(`${path}/suspended`, 'PUT', { suspended: false }); render(); } }
       : {
@@ -266,7 +271,7 @@
   async function rewards() {
     const { rules, totals, top, promos } = await call('/rewards');
     main.innerHTML = head('Referrals and codes', '<button class="btn" data-rules>Referral rules</button><button class="btn main" data-promo>New code</button>')
-      + `<div class="panel"><h2>Referrals are ${rules.enabled ? 'on' : 'off'}</h2><p>A customer earns ${money(rules.referrerReward)} when a friend they invited picks up a first order, up to ${rules.maxRewards} times. The friend starts with ${money(rules.friendReward)}. Credit lasts ${rules.creditDays} days.</p></div>`
+      + `<div class="panel"><h2>Referrals are ${rules.enabled ? 'on' : 'off'}</h2><p>A customer earns ${money(rules.referrerReward)} when a friend they invited picks up a first order, up to ${rules.maxRewards} times. Those friends each start with ${money(rules.friendReward)}. Credit lasts ${rules.creditDays} days.</p></div>`
       + numbers([['friends joined', totals.joined], ['rewarded', totals.rewarded], ['over the limit', totals.capped], ['paid in rewards', money(totals.paid)], ['credit customers hold now', money(totals.outstanding)]])
       + `<h2>Limited-time codes</h2>` + table(['Code', '#Credit', '#Claimed', 'Starts', 'Ends', 'Status', ''], promos.map(p => [
         td(`<strong>${esc(p.code)}</strong>`), td(money(p.amount), 'num'), td(`${p.claims} of ${p.maxClaims}`, 'num'), td(when(p.startsAt), 'time'), td(when(p.expiresAt), 'time'), td(pill(p.state)),

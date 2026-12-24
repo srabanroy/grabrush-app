@@ -156,7 +156,7 @@ const TABLES = [
   )`
 ];
 
-async function ensureAdminSchema(ensureColumn) {
+async function ensureAdminSchema(ensureColumn, columnExists) {
   for (const table of TABLES) {
     const result = await executeQuery(`CREATE TABLE IF NOT EXISTS ${table}`);
     if (!result.success) throw new Error(`Could not create ${table.split(' ')[0]}: ${result.error}`);
@@ -166,6 +166,11 @@ async function ensureAdminSchema(ensureColumn) {
   await ensureColumn('users', 'referred_by_code', 'referred_by_code VARCHAR(20) NULL');
   await ensureColumn('vendors', 'commission_percent', 'commission_percent DECIMAL(5,2) NULL');
   await ensureColumn('vendors', 'payout_account', 'payout_account VARCHAR(255) NULL');
+  if (!await columnExists('vendors', 'approved_at')) {
+    await ensureColumn('vendors', 'approved_at', 'approved_at DATETIME NULL');
+    // Stores that were already open stay open. New ones wait for an admin.
+    await pool.execute('UPDATE vendors SET approved_at = ? WHERE is_verified = TRUE OR is_verified IS NULL', [new Date()]);
+  }
   await ensureColumn('checkouts', 'credit', 'credit DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('orders', 'credit_share', 'credit_share DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('orders', 'refund_credit', 'refund_credit DECIMAL(10,2) NOT NULL DEFAULT 0');

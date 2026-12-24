@@ -17,6 +17,7 @@
       <div class="metric-card"><div class="metric-label">All orders</div><div class="metric-value" id="statTotal">0</div></div>
       <div class="metric-card ready"><div class="metric-label">Waiting</div><div class="metric-value" id="statPending">0</div></div>
     </div>
+    <p class="vendor-card" id="approvalNote" role="status" hidden>We're reviewing your store. You can add items now, and customers will see them once we approve it.</p>
     <div class="vendor-card" id="vendorCard">
       <h2 id="businessName">Business Name</h2>
       <dl class="info-grid">
@@ -35,7 +36,7 @@
         <label>Type of business<select name="business_type"><option value="restaurant">Restaurant</option><option value="grocery">Grocery store</option></select></label>
         <label>Closing time<input name="closing_time" type="time"></label>
         <label>Dine-in refund if not served (%)<input name="dine_in_refund_percent" type="number" min="10" max="100" step="1" required></label>
-        <label>Logo URL<input name="logo_url" type="url" placeholder="https://..."></label>
+        <label>Logo URL<input name="logo_url" type="text" inputmode="url" placeholder="https://..."></label>
       </div>
       <input type="hidden" name="lat"><input type="hidden" name="lng">
       <p class="map-status">Mark dine-in orders as served. Any left open 30 minutes after dine-in ends are partly refunded automatically at the rate above.</p>
@@ -51,7 +52,7 @@
 <script>
  async function fetchJSON(u,o={}){ const r= await fetch(u,o); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
  async function load(){
-   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ GR.toast(e.message, true); }
+   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; document.getElementById('approvalNote').hidden = !!vendor.approved_at; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ GR.toast(e.message, true); }
  }
  const storeForm = document.getElementById('storeForm');
  function showPoint(){ document.getElementById('mapStatus').textContent = storeForm.lat.value ? 'Map location saved. Customers see how far away you are.' : 'No map location yet, so customers can\'t see how far away you are. Press the button below while you are at the store.'; }
