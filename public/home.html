@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>GrabRush: great food, before it's gone</title>
+  <meta name="description" content="Surprise boxes, dine-in deals and groceries near you at a discount. Order on GrabRush and pick up at the store.">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/home.css">
+</head>
+<body>
+  <header class="site-nav"><div class="in">
+    <a href="/" class="site-brand">GrabRush</a>
+    <a href="/for-restaurants">For restaurants</a>
+    <a href="/login">Sign in</a>
+  </div></header>
+
+  <main>
+    <section class="hero" id="hero">
+      <div class="hero-text">
+        <h1>Great food, before it's gone</h1>
+        <p>Surprise boxes, dine-in deals and groceries near you, at a discount.</p>
+        <a class="cta" href="/verify-email">Sign up free</a>
+      </div>
+    </section>
+
+    <section class="open" id="open"><div class="open-view">
+      <div class="in"><h2>What's in a surprise box?</h2><p>Good food the store didn't sell today. You see the price and the pickup time, and find out the rest when you open it.</p></div>
+      <div class="stage" id="stage" role="img" aria-label="A GrabRush box opens to show a country loaf, croissants, donuts, a blueberry muffin and a berry tart"></div>
+    </div></section>
+
+    <section class="in live" id="live">
+      <h2>On sale right now</h2>
+      <div id="deals"><p class="listing-empty">Loading deals…</p></div>
+    </section>
+
+    <section class="liquid" id="liquid">
+      <canvas id="table" aria-hidden="true"></canvas>
+      <div class="in"><h2>Or stay for dinner</h2><p>Restaurants fill quiet tables at a discount. You get the whole meal, plated.</p></div>
+    </section>
+
+    <section class="in ways">
+      <h2>Three ways to save</h2>
+      <div class="ways-panels" id="ways">
+        <button type="button" aria-expanded="true" class="way-box"><img src="/dishes/box.svg" alt=""><span class="way-title">Surprise boxes</span><span class="way-text">Pay a fraction of the value. Pick it up before the store closes.</span></button>
+        <button type="button" aria-expanded="false" class="way-dine"><img src="/dishes/sushi.svg" alt=""><span class="way-title">Dine-in deals</span><span class="way-text">Pay in the app, then eat at the restaurant during its quiet hours.</span></button>
+        <button type="button" aria-expanded="false" class="way-grocery"><img src="/dishes/fruit.svg" alt=""><span class="way-title">Groceries</span><span class="way-text">Marked-down groceries with days left on the date. Pick up within 24 hours.</span></button>
+      </div>
+      <a class="cta" href="/verify-email">Sign up free</a>
+    </section>
+  </main>
+
+  <footer class="site-foot"><div class="in">
+    <span class="site-brand">GrabRush</span>
+    <a href="/login">Sign in</a><a href="/verify-email">Sign up</a><a href="/for-restaurants">For restaurants and shops</a>
+  </div></footer>
+
+  <script src="/common.js"></script>
+  <script src="/home.js"></script>
+</body>
+</html>

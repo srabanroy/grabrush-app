@@ -5,7 +5,12 @@ const config = require('./config');
 const { getProvider } = require('./payments');
 const { loadItem, toCents } = require('./listings');
 const { notify } = require('./notifications');
-const { sendOrderConfirmation, sendCancellation } = require('./email');
+const { sendOrderConfirmation, sendCancellation, sendPickupReminder, sendDineInRefund } = require('./email');
+const { publishOffers } = require('./offers');
+const credits = require('./credits');
+const { rewardReferrals } = require('./referrals');
+const { runSettlements } = require('./settlements');
+const { validTimeZone } = require('./dates');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -61,13 +66,16 @@ async function readCart(userId) {
   }
   const subtotal = items.reduce((sum, i) => sum + toCents(i.price) * i.quantity, 0);
   const fees = items.length ? { delivery: config.deliveryFeeCents, platform: config.platformFeeCents } : { delivery: 0, platform: 0 };
+  const gross = subtotal + fees.delivery + fees.platform;
+  const credit = items.length ? credits.usable(await credits.balance(pool, userId), subtotal, gross) : 0;
   return {
     cart: items,
     totals: {
       subtotal: subtotal / 100,
       deliveryFee: fees.delivery / 100,
       platformFee: fees.platform / 100,
-      total: (subtotal + fees.delivery + fees.platform) / 100
+      credit: credit / 100,
+      total: (gross - credit) / 100
     },
     latePickupPolicy: config.latePickupPolicy
   };
@@ -96,13 +104,6 @@ async function setCartItem(userId, { type, id, quantity, add = false }) {
 }
 
 /* ---------- Checkout ---------- */
-
-function validTimeZone(value) {
-  try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return typeof value === 'string' ? value.slice(0, 64) : null;
-  } catch { return null; }
-}
 
 const stockTable = type => (type === 'mystery_box' ? 'mystery_boxes' : 'products');
 
@@ -138,30 +139,36 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
     }
 
     const subtotal = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
-    const total = subtotal + config.deliveryFeeCents + config.platformFeeCents;
+    const gross = subtotal + config.deliveryFeeCents + config.platformFeeCents;
+    const credit = credits.usable(await credits.balance(db, userId, now), subtotal, gross);
+    const total = gross - credit;
+    const creditShares = credits.shares(lines.map(l => l.unitCents * l.quantity), credit);
     if (expectedTotal !== undefined && toCents(expectedTotal) !== total) {
       throw new OrderError(409, 'A price in your cart just changed. Please review the new total.');
     }
 
     const [checkout] = await db.execute(
-      `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, total, provider, time_zone, late_policy_accepted_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(total), provider.name, validTimeZone(timeZone), now, now]);
+      `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, credit, total, provider, time_zone, late_policy_accepted_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(credit), money(total), provider.name, validTimeZone(timeZone), now, now]);
 
-    for (const line of lines) {
+    if (credit) await credits.spend(db, userId, credit);
+
+    for (const [index, line] of lines.entries()) {
       const [taken] = await db.execute(
         `UPDATE ${stockTable(line.type)} SET quantity = quantity - ? WHERE id = ? AND quantity >= ?`, [line.quantity, line.id, line.quantity]);
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, credit_share, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
-          line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR), checkout.insertId]);
+          line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(creditShares[index]), checkout.insertId]);
     }
-    return { id: checkout.insertId, lines, email: users[0].email };
+    return { id: checkout.insertId, lines, credit, email: users[0].email };
   });
 
   const payable = created.lines.map(l => ({ name: `${l.name} (${l.vendorName})`, quantity: l.quantity, unitCents: l.unitCents }));
@@ -170,7 +177,7 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
 
   let payment;
   try {
-    payment = await provider.createPayment({ checkoutId: created.id, email: created.email, lines: payable });
+    payment = await provider.createPayment({ checkoutId: created.id, email: created.email, lines: payable, creditCents: created.credit });
     await pool.execute('UPDATE checkouts SET provider_ref = ? WHERE id = ?', [payment.ref, created.id]);
   } catch (error) {
     logger.error('Could not start payment', error);
@@ -204,13 +211,14 @@ async function finalizeCheckout(checkoutId, paymentRef) {
       for (const order of orders) await record('charge', order.price, order);
       if (Number(checkout.platform_fee) > 0) await record('platform_fee', checkout.platform_fee);
       if (Number(checkout.delivery_fee) > 0) await record('delivery_fee', checkout.delivery_fee);
+      if (Number(checkout.credit) > 0) await record('credit', -Number(checkout.credit));
     };
 
     if (checkout.status === 'expired') {
       // Paid after the hold was released, so the stock may be gone. The money goes back.
       if (checkout.payment_ref) return { already: true };
       await db.execute('UPDATE checkouts SET payment_ref = ? WHERE id = ?', [paymentRef, checkoutId]);
-      await db.execute("UPDATE orders SET refund_status = 'pending', refund_amount = price, cancelled_at = ? WHERE checkout_id = ?", [now, checkoutId]);
+      await db.execute("UPDATE orders SET refund_status = 'pending', refund_amount = price - credit_share, refund_credit = credit_share, cancelled_at = ? WHERE checkout_id = ?", [now, checkoutId]);
       await recordPayment();
       return { refundLate: true, checkout };
     }
@@ -265,10 +273,11 @@ async function warnIfLowStock(order) {
 // Gives reserved stock back when a checkout was never paid.
 async function releaseCheckout(checkoutId) {
   await inTransaction(async db => {
-    const [rows] = await db.execute('SELECT status FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
+    const [rows] = await db.execute('SELECT status, user_id, credit FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
     if (!rows.length || rows[0].status !== 'pending') return;
     const [orders] = await db.execute('SELECT * FROM orders WHERE checkout_id = ?', [checkoutId]);
     for (const order of orders) await restock(db, order);
+    await credits.giveBack(db, rows[0].user_id, toCents(rows[0].credit), 'Returned from an unpaid order');
     await db.execute("UPDATE orders SET status = 'cancelled' WHERE checkout_id = ?", [checkoutId]);
     await db.execute("UPDATE checkouts SET status = 'expired' WHERE id = ?", [checkoutId]);
   });
@@ -327,12 +336,14 @@ function toOrder(row) {
     vendorContact: row.business_contact,
     pickupLocation: row.location,
     closingTime: row.closing_time ? String(row.closing_time).slice(0, 5) : null,
+    dineIn: !!row.dine_in,
     pickupStart: row.pickup_start_time,
     pickupEnd: row.pickup_end_time,
     cancelBy: deadline,
     canCancel: ['in_progress', 'ready'].includes(row.status) && !!deadline && deadline.getTime() >= Date.now(),
     refundStatus: row.refund_status,
     refundAmount: row.refund_amount === null ? null : Number(row.refund_amount),
+    refundCredit: Number(row.refund_credit),
     createdAt: row.created_at
   };
 }
@@ -354,7 +365,7 @@ async function getCheckout(checkoutId, userId) {
   return {
     id: c.id, status: c.status, email: c.email, customerName: c.name, timeZone: c.time_zone, providerRef: c.provider_ref,
     testPayment: c.provider === 'test',
-    subtotal: Number(c.subtotal), deliveryFee: Number(c.delivery_fee), platformFee: Number(c.platform_fee), total: Number(c.total),
+    subtotal: Number(c.subtotal), deliveryFee: Number(c.delivery_fee), platformFee: Number(c.platform_fee), credit: Number(c.credit), total: Number(c.total),
     latePickupPolicy: config.latePickupPolicy, orders: orders.map(toOrder)
   };
 }
@@ -387,13 +398,13 @@ async function cancelOrder(userId, orderId) {
 
     const [[others]] = await db.execute(
       "SELECT COUNT(*) AS active FROM orders WHERE checkout_id = ? AND id <> ? AND status <> 'cancelled'", [checkoutId, orderId]);
-    let refund = toCents(order.price);
+    let refund = toCents(order.price) - toCents(order.credit_share);
     // Fees come back once nothing from the payment is left to pick up.
     if (Number(others.active) === 0) refund += toCents(checkout.platform_fee) + toCents(checkout.delivery_fee);
 
     await db.execute(
-      "UPDATE orders SET status = 'cancelled', cancelled_at = ?, refund_status = 'pending', refund_amount = ? WHERE id = ?",
-      [new Date(), money(refund), orderId]);
+      "UPDATE orders SET status = 'cancelled', cancelled_at = ?, refund_status = 'pending', refund_amount = ?, refund_credit = ? WHERE id = ?",
+      [new Date(), money(refund), order.credit_share, orderId]);
     await restock(db, order);
   });
 
@@ -418,13 +429,13 @@ async function cancelOrder(userId, orderId) {
 // Sends one order's refund. The provider key makes a retry safe: it can't pay out twice.
 async function refundOrder(orderId) {
   const [rows] = await pool.execute(
-    `SELECT o.*, c.payment_ref, c.provider FROM orders o JOIN checkouts c ON c.id = o.checkout_id
+    `SELECT o.*, c.payment_ref, c.provider, c.delivery_fee, c.status AS checkout_status FROM orders o JOIN checkouts c ON c.id = o.checkout_id
      WHERE o.id = ? AND o.refund_status IN ('pending','failed')`, [orderId]);
   if (!rows.length) return;
   const order = rows[0];
   let result;
   try {
-    result = await getProvider().refund({
+    result = toCents(order.refund_amount) === 0 ? { ref: null } : await getProvider().refund({
       paymentRef: order.payment_ref, amountCents: toCents(order.refund_amount), key: `order-${order.id}`, orderId: order.id
     });
   } catch (error) {
@@ -436,25 +447,103 @@ async function refundOrder(orderId) {
     const [updated] = await db.execute(
       "UPDATE orders SET refund_status = 'refunded' WHERE id = ? AND refund_status IN ('pending','failed')", [orderId]);
     if (!updated.affectedRows) return;
-    await db.execute(
+    const creditBack = toCents(order.refund_credit);
+    const total = toCents(order.refund_amount) + creditBack;
+    // Fees are GrabRush's, so they are booked apart from the part that comes off the vendor's sales.
+    const fees = Math.max(0, total - toCents(order.price));
+    const deliveryFee = Math.min(fees, toCents(order.delivery_fee));
+    const record = (kind, cents, vendorId) => cents !== 0 && db.execute(
       `INSERT INTO transactions (kind, checkout_id, order_id, user_id, vendor_id, order_type, description, amount, provider, provider_ref, created_at)
-       VALUES ('refund', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [order.checkout_id, order.id, order.user_id, order.vendor_id, order.order_type, `Refund: ${order.quantity} x ${order.item_name}`.slice(0, 255),
-        -Number(order.refund_amount), order.provider, result.ref, new Date()]);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [kind, order.checkout_id, order.id, order.user_id, vendorId, order.order_type, `Refund: ${order.quantity} x ${order.item_name}`.slice(0, 255),
+        money(cents), order.provider, result.ref, new Date()]);
+    await record('refund', -(total - fees), order.vendor_id);
+    await record('delivery_fee', -deliveryFee, null);
+    await record('platform_fee', -(fees - deliveryFee), null);
+    await record('credit', creditBack, null);
+    // An expired checkout already gave its credit back.
+    if (order.checkout_status === 'paid') await credits.giveBack(db, order.user_id, creditBack, `Returned from order #${order.id}`);
   });
 }
 
 async function refundCheckout(checkoutId) {
   const [[checkout]] = await pool.execute('SELECT * FROM checkouts WHERE id = ?', [checkoutId]);
-  const [orders] = await pool.execute('SELECT id, price FROM orders WHERE checkout_id = ? ORDER BY id', [checkoutId]);
+  const [orders] = await pool.execute('SELECT id, price, credit_share FROM orders WHERE checkout_id = ? ORDER BY id', [checkoutId]);
   const fees = toCents(checkout.platform_fee) + toCents(checkout.delivery_fee);
   if (orders.length && fees) {
-    await pool.execute('UPDATE orders SET refund_amount = ? WHERE id = ?', [money(toCents(orders[0].price) + fees), orders[0].id]);
+    await pool.execute('UPDATE orders SET refund_amount = ? WHERE id = ?', [money(toCents(orders[0].price) - toCents(orders[0].credit_share) + fees), orders[0].id]);
   }
   for (const order of orders) await refundOrder(order.id);
 }
 
 /* ---------- Background upkeep ---------- */
+
+// Reminds customers once when pickup opens (or a few hours before a deadline), and once before it closes.
+async function sendPickupReminders(now = new Date()) {
+  const stages = [
+    { column: 'reminded_at', due: 'COALESCE(o.pickup_start_time, o.pickup_end_time - INTERVAL ? HOUR)', hours: config.pickupReminderHours },
+    { column: 'last_call_at', due: 'o.pickup_end_time - INTERVAL ? HOUR', hours: config.pickupLastCallHours }
+  ];
+  for (const { column, due, hours } of stages) {
+    // Someone who ordered after the reminder was due has just seen the pickup time, so skip it.
+    const [rows] = await pool.execute(
+      `SELECT o.*, v.business_name, v.location, u.email, c.time_zone FROM orders o
+       JOIN vendors v ON v.id = o.vendor_id JOIN users u ON u.id = o.user_id JOIN checkouts c ON c.id = o.checkout_id
+       WHERE o.status IN ('in_progress','ready') AND o.${column} IS NULL AND o.pickup_end_time > ?
+         AND ${due} <= ? AND ${due} > c.created_at LIMIT 100`, [now, hours, now, hours]);
+    for (const row of rows) {
+      const [claimed] = await pool.execute(`UPDATE orders SET ${column} = ? WHERE id = ? AND ${column} IS NULL`, [now, row.id]);
+      if (!claimed.affectedRows) continue;
+      const minutes = Math.ceil((new Date(row.pickup_end_time) - now) / 60000);
+      const left = minutes < 60 ? `${minutes} minutes` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+      try {
+        await notify('customer', row.user_id, {
+          title: row.dine_in ? `Dine in within ${left}: order #${row.id}` : `Pick up order #${row.id} within ${left}`,
+          body: `${row.item_name} from ${row.business_name}. ${config.latePickupPolicy}`.slice(0, 500),
+          link: `/order-confirmation?checkout=${row.checkout_id}`
+        });
+        await sendPickupReminder(row.email, row, left);
+      } catch (error) {
+        logger.error(`Pickup reminder for order ${row.id} failed`, error);
+      }
+    }
+  }
+}
+
+// Dine-in orders the store never marked as served get part of the price back automatically.
+async function refundUnfulfilledDineIn(now = new Date()) {
+  const cutoff = new Date(now.getTime() - config.dineInGraceMinutes * 60000);
+  const [due] = await pool.execute(
+    `SELECT o.id, o.user_id, o.vendor_id, o.price, o.credit_share, o.item_name, o.checkout_id, v.business_name, v.dine_in_refund_percent, u.email
+     FROM orders o JOIN vendors v ON v.id = o.vendor_id LEFT JOIN users u ON u.id = o.user_id
+     WHERE o.dine_in = TRUE AND o.status IN ('in_progress','ready') AND o.checkout_id IS NOT NULL AND o.pickup_end_time < ? LIMIT 100`, [cutoff]);
+  for (const order of due) {
+    const percent = Math.min(Math.max(order.dine_in_refund_percent, config.minDineInRefundPercent), 100);
+    const total = Math.round(toCents(order.price) * percent / 100);
+    // Whatever part was paid with credit comes back as credit.
+    const creditBack = Math.round(total * toCents(order.credit_share) / Math.max(toCents(order.price), 1));
+    const refund = money(total);
+    const [claimed] = await pool.execute(
+      "UPDATE orders SET status = 'unfulfilled', refund_status = 'pending', refund_amount = ?, refund_credit = ? WHERE id = ? AND status IN ('in_progress','ready')",
+      [money(total - creditBack), money(creditBack), order.id]);
+    if (!claimed.affectedRows) continue;
+    await refundOrder(order.id);
+    try {
+      if (order.user_id) {
+        await notify('customer', order.user_id, {
+          title: `$${refund} back for order #${order.id}`,
+          body: `Your dine-in at ${order.business_name} wasn't fulfilled, so ${percent}% is being refunded.`, link: '/my-orders'
+        });
+        await sendDineInRefund(order.email, order, refund, percent);
+      }
+      await notify('vendor', order.vendor_id, {
+        title: `Order #${order.id} was not marked as served`, body: `${percent}% ($${refund}) was refunded to the customer.`, link: '/vendor/orders-page'
+      });
+    } catch (error) {
+      logger.error(`Dine-in refund notice for order ${order.id} failed`, error);
+    }
+  }
+}
 
 let sweeping = false;
 async function sweep() {
@@ -469,8 +558,12 @@ async function sweep() {
     }
     const [refunds] = await pool.execute(
       `SELECT id FROM orders WHERE refund_status = 'failed'
-       OR (refund_status = 'pending' AND cancelled_at < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
+       OR (refund_status = 'pending' AND COALESCE(cancelled_at, pickup_end_time) < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
     for (const order of refunds) await refundOrder(order.id);
+    // One failing job must not hold up the others. Payouts go last, after refunds are in.
+    for (const job of [sendPickupReminders, refundUnfulfilledDineIn, publishOffers, rewardReferrals, runSettlements]) {
+      try { await job(); } catch (error) { logger.error(`Upkeep job ${job.name} failed`, error); }
+    }
   } catch (error) {
     logger.error('Order upkeep failed', error);
   } finally {
@@ -480,5 +573,5 @@ async function sweep() {
 
 module.exports = {
   OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
-  confirmReturn, listOrders, getCheckout, cancelOrder, sweep
+  confirmReturn, listOrders, getCheckout, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
 };

@@ -8,6 +8,7 @@ const { sweep } = require('./src/orders');
 const rateLimit = require('express-rate-limit');
 // Modular routers & shared logger
 const logger = require('./src/logger');
+const { currentStaff, can } = require('./src/staff');
 
 const app = express();
 const PORT = process.env.PORT || 9000;
@@ -27,18 +28,34 @@ app.use(session({
 }));
 
 // Rate limiters (kept central)
-const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10, message: { success: false, error: 'Too many login attempts. Please try again later.' } });
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: Number(process.env.LOGIN_LIMIT) || 10, skip: req => req.method === 'GET', message: { success: false, error: 'Too many login attempts. Please try again later.' } });
 const vendorApiLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, message: { success: false, error: 'Rate limit exceeded. Slow down.' } });
 app.use('/login', loginLimiter);
+app.use(['/admin/login', '/admin/invite'], loginLimiter);
 app.use('/vendor', vendorApiLimiter);
 
-// Serve the login page
-app.get('/', (req, res) => {
-  if (req.session.userId) {
-    return res.redirect(req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
-  }
-  res.sendFile(path.join(__dirname, 'public', 'login.html'));
+// A suspended account is signed out on its next request.
+app.use(async (req, res, next) => {
+  if (!req.session.userId) return next();
+  try {
+    const table = req.session.userType === 'vendor' ? 'vendors' : 'users';
+    const result = await executeQuery(`SELECT suspended_at FROM ${table} WHERE id = ?`, [req.session.userId]);
+    if (!result.success || (result.data.length && !result.data[0].suspended_at)) return next();
+    req.session.destroy(() => res.redirect('/login?error=' + encodeURIComponent('This account is suspended.')));
+  } catch (error) { next(error); }
 });
+
+const signedInHome = req => (req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
+const publicPage = file => (req, res) => res.sendFile(path.join(__dirname, 'public', file));
+
+// The public home page. Old links to sign-in messages still work.
+app.get('/', (req, res, next) => {
+  if (req.query.error || req.query.success) return res.redirect(`/login?${new URLSearchParams(req.query)}`);
+  if (req.session.userId) return res.redirect(signedInHome(req));
+  return publicPage('home.html')(req, res, next);
+});
+app.get('/login', (req, res, next) => (req.session.userId ? res.redirect(signedInHome(req)) : publicPage('login.html')(req, res, next)));
+app.get('/for-restaurants', publicPage('for-restaurants.html'));
 
 // Serve the email verification page
 app.get('/verify-email', (req, res) => {
@@ -57,7 +74,7 @@ app.get('/register', (req, res) => {
 // Serve the food photos page
 app.get('/food-photos', (req, res) => {
   if (!req.session.userId) {
-    return res.redirect('/');
+    return res.redirect('/login');
   }
   res.sendFile(path.join(__dirname, 'public', 'food-photos.html'));
 });
@@ -70,6 +87,8 @@ app.use('/', buildRouter());
 
 // Get all users endpoint (for admin purposes)
 app.get('/users', async (req, res) => {
+  const staff = await currentStaff(req);
+  if (!staff || !can(staff, 'accounts.view')) return res.status(403).json({ success: false, error: 'Staff only' });
   try {
     const result = await executeQuery('SELECT id, name, email, street, city, zip, phone, created_at FROM users WHERE is_verified = TRUE ORDER BY created_at DESC');
     res.json(result);

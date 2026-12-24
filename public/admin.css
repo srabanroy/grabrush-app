@@ -1,0 +1,99 @@
+@import url('/theme.css');
+/* The back office. It doesn't load style.css, which is made for the customer pages. */
+:root { --green: var(--pine); --ink: var(--pine); --soft: var(--ground); --red: var(--danger); }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+body { font: 15px/1.5 var(--body-font); color: var(--ink); background: var(--soft); }
+a { color: var(--leaf); }
+h1, h2, .side strong, .numbers b { font-family: var(--title-font); font-weight: 800; line-height: 1.15; }
+h1 { font-size: 30px; }
+h2 { font-size: 20px; margin-bottom: 10px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+.shell { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100vh; }
+.side { background: var(--green); color: #fff; padding: 22px 12px; display: flex; flex-direction: column; gap: 3px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+.side strong { font-size: 25px; padding: 0 12px 16px; }
+.side a { color: #fff; text-decoration: none; padding: 9px 12px; border-radius: 8px; }
+.side a:hover { background: rgba(255,255,255,.15); }
+.side a[aria-current] { background: var(--gold); color: var(--pine); font-weight: 700; }
+.side :focus-visible { outline-color: #fff; }
+.who { margin-top: auto; padding: 16px 12px 0; font-size: 13px; }
+.who button { background: none; border: 1px solid rgba(255,255,255,.6); color: #fff; border-radius: 8px; padding: 6px 12px; margin-top: 8px; cursor: pointer; }
+main { padding: 28px 32px 60px; min-width: 0; }
+.head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muted { color: var(--muted); font-size: 14px; }
+
+.btn { font-weight: 600; background: #fff; border: 1px solid #a9c0b1; border-radius: 8px; padding: 8px 14px; cursor: pointer; text-decoration: none; color: var(--ink); display: inline-block; }
+.btn:hover { background: #eef3ee; }
+.btn.main { background: var(--green); border-color: var(--green); color: #fff; }
+.btn.main:hover { background: #0c2917; }
+.btn.danger { color: var(--red); border-color: var(--red); }
+.btn:disabled { opacity: .55; cursor: default; }
+
+.filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-bottom: 16px; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+input, select, textarea { border: 1px solid #a9c0b1; border-radius: 8px; padding: 8px 10px; background: #fff; color: var(--ink); font-size: 15px; min-width: 0; }
+label.check { display: flex; align-items: center; gap: 8px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 18px; align-items: start; }
+.numbers { display: flex; flex-wrap: wrap; gap: 14px 40px; }
+.numbers div { display: grid; }
+.numbers b { font-size: 32px; font-variant-numeric: tabular-nums; }
+.numbers span { color: var(--muted); font-size: 13px; }
+
+.scroll { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); }
+th, td { padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+td.time { white-space: nowrap; color: var(--muted); font-size: 14px; }
+td.nowrap { white-space: nowrap; }
+td .btn { padding: 4px 10px; font-size: 14px; }
+.empty { padding: 28px; text-align: center; color: var(--muted); }
+.pill { display: inline-block; border-radius: 6px; padding: 1px 8px; font-size: 13px; background: #e9eeea; white-space: nowrap; }
+.pill.good { background: #d3f0db; color: #075227; }
+.pill.warn { background: #ffeab3; color: #5b4300; }
+.pill.bad { background: #fbdedb; color: #821a14; }
+
+.timeline { list-style: none; padding: 0; }
+.timeline li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.timeline li:last-child { border: 0; }
+.timeline p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; margin: 0 12% 12px 0; background: var(--soft); }
+.bubble.ours { margin: 0 0 12px 12%; background: var(--mint); }
+.bubble p { white-space: pre-wrap; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; }
+dt { color: var(--muted); }
+dd { overflow-wrap: anywhere; }
+
+dialog { margin: auto; border: 0; border-radius: 14px; padding: 24px; width: min(460px, 94vw); max-height: 92vh; }
+dialog::backdrop { background: rgba(0,0,0,.45); }
+dialog form, .stack { display: grid; gap: 12px; }
+dialog .actions { justify-content: flex-end; }
+.problem { color: var(--red); }
+.gr-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--pine); color: #fff; border-radius: 8px; padding: 12px 18px; opacity: 0; pointer-events: none; }
+.gr-toast.visible { opacity: 1; }
+.gr-toast.error { background: var(--red); }
+.sign-in { width: min(400px, 92vw); margin: 12vh auto; }
+.sign-in h1 { margin-bottom: 14px; }
+
+@media (max-width: 860px) {
+  .shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .side { position: static; height: auto; flex-flow: row wrap; padding: 12px; }
+  .side strong { width: 100%; padding: 0 12px 4px; }
+  .side a { padding: 6px 10px; }
+  .who { margin: 0; padding: 6px 10px; width: 100%; display: flex; justify-content: space-between; align-items: center; }
+  .who button { margin: 0; }
+  main { padding: 20px 14px 60px; }
+  .two { grid-template-columns: minmax(0, 1fr); }
+}
+@media print {
+  .side, .actions, .filters, .no-print, .gr-toast { display: none !important; }
+  .shell { display: block; }
+  body { background: #fff; }
+  main { padding: 0; }
+  .scroll { overflow: visible; }
+}

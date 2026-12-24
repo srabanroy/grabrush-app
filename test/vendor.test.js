@@ -13,7 +13,8 @@ before(async () => {
 });
 after(() => h.stopApp());
 beforeEach(async () => {
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
+  await h.pool.query('TRUNCATE transactions');
+  for (const table of ['notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'products']) await h.pool.query(`DELETE FROM ${table}`);
 });
 
 const inHours = n => new Date(Date.now() + n * h.HOUR).toISOString();

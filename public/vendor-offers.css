@@ -1,0 +1,30 @@
+/* The Offers page, on top of vendor.css. */
+.offers-panel { margin-bottom: 18px; padding: 20px; border-radius: 22px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); }
+.offers-panel h2 { margin-bottom: 14px; }
+.offers-panel h3 { margin: 0 0 8px; }
+.offers-page fieldset { min-width: 0; margin: 0 0 20px; border: 0; }
+.offers-page legend { margin-bottom: 6px; font-weight: 700; }
+.offers-choice label { display: flex; align-items: center; gap: 10px; padding: 7px 0; font-weight: 400; }
+.offers-choice .offers-grid label { display: block; font-weight: 600; }
+.offers-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; align-items: end; }
+.offers-grid .offers-hint { grid-column: 1 / -1; }
+.offers-items { max-height: 250px; margin-top: 10px; overflow-y: auto; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px var(--line); }
+.offers-items label { display: flex; align-items: center; gap: 12px; padding: 12px 14px; font-weight: 400; cursor: pointer; }
+.offers-items label + label { border-top: 1px solid var(--line); }
+.offers-items label span:last-child { margin-left: auto; font-weight: 600; }
+.offers-items p { padding: 14px; }
+.offers-hint { margin: 6px 0 18px; font-size: 14px; color: var(--muted); }
+.offers-table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.offers-table th { font-size: 14px; color: var(--muted); }
+.offers-table :is(th, td) { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.offers-table :is(th, td):nth-child(n+2) { text-align: right; font-variant-numeric: tabular-nums; }
+.offers-error { color: var(--danger); font-weight: 600; }
+.offers-error:empty { display: none; }
+.offers-confirmation { margin-bottom: 18px; padding: 16px; border-radius: 16px; background: var(--mint); font-weight: 600; }
+.offers-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.offer-row { padding: 16px 0; font-size: 15px; }
+.offer-row + .offer-row { border-top: 1px solid var(--line); }
+.offer-row strong { font: 800 19px var(--title-font); }
+.offer-state { margin-left: 8px; padding: 3px 10px; border-radius: 8px; background: #e3e9e5; font-size: 14px; font-weight: 700; }
+.offer-state.live { background: var(--leaf); color: #fff; }
+.offer-state.scheduled { background: var(--gold); }

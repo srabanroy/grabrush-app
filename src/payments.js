@@ -11,7 +11,8 @@ function createTestProvider() {
     },
     async getStatus() { return { status: 'paid' }; },
     async cancelPayment() { return { status: 'expired' }; },
-    async refund({ key }) { return { ref: `test_refund_${key}` }; }
+    async refund({ key }) { return { ref: `test_refund_${key}` }; },
+    async payout({ settlementId }) { return { ref: `test_payout_${settlementId}` }; }
   };
 }
 
@@ -26,7 +27,11 @@ function createStripeProvider(stripe) {
 
   return {
     name: 'stripe',
-    async createPayment({ checkoutId, email, lines }) {
+    needsPayoutAccount: true,
+    async createPayment({ checkoutId, email, lines, creditCents = 0 }) {
+      const coupon = creditCents > 0 && await stripe.coupons.create(
+        { amount_off: creditCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: 'GrabRush credit' },
+        { idempotencyKey: `credit-${checkoutId}` });
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',
         // "card" also covers Apple Pay and Google Pay on Stripe Checkout.
@@ -38,6 +43,7 @@ function createStripeProvider(stripe) {
           quantity: line.quantity,
           price_data: { currency: 'usd', unit_amount: line.unitCents, product_data: { name: line.name } }
         })),
+        ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
         expires_at: Math.floor(Date.now() / 1000) + config.checkoutHoldMinutes * 60,
         success_url: `${config.baseUrl()}/checkout/return?checkout=${checkoutId}`,
         cancel_url: `${config.baseUrl()}/cart?payment=cancelled`
@@ -68,6 +74,16 @@ function createStripeProvider(stripe) {
         metadata: { order_id: String(orderId || '') }
       }, { idempotencyKey: `refund-${key}` });
       return { ref: refund.id };
+    },
+    // Sends money to a vendor's connected Stripe account.
+    async payout({ account, amountCents, settlementId }) {
+      // Stripe forgets idempotency keys after a while, so look for an earlier transfer first.
+      const group = `settlement-${settlementId}`;
+      const { data } = await stripe.transfers.list({ transfer_group: group, limit: 1 });
+      if (data.length) return { ref: data[0].id };
+      const transfer = await stripe.transfers.create(
+        { amount: amountCents, currency: 'usd', destination: account, transfer_group: group }, { idempotencyKey: group });
+      return { ref: transfer.id };
     },
     parseWebhook(rawBody, signature) {
       return stripe.webhooks.constructEvent(rawBody, signature, process.env.STRIPE_WEBHOOK_SECRET);

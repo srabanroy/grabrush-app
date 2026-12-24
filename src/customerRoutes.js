@@ -4,7 +4,10 @@ const path = require('path');
 const logger = require('./logger');
 const listings = require('./listings');
 const orders = require('./orders');
+const referrals = require('./referrals');
+const { AdminError } = require('./staff');
 const { getProvider } = require('./payments');
+const { pool } = require('../database');
 const { listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
@@ -13,7 +16,7 @@ const isCustomer = req => req.session.userId && req.session.userType === 'custom
 
 function page(route, file) {
   router.get(route, (req, res) => {
-    if (!isCustomer(req)) return res.redirect('/');
+    if (!isCustomer(req)) return res.redirect('/login');
     res.sendFile(path.join(__dirname, '..', 'public', file));
   });
 }
@@ -25,7 +28,7 @@ function api(handler) {
     try {
       res.json({ success: true, ...(await handler(req)) });
     } catch (error) {
-      if (error instanceof orders.OrderError) return res.status(error.status).json({ success: false, error: error.message });
+      if (error instanceof orders.OrderError || error instanceof AdminError) return res.status(error.status).json({ success: false, error: error.message });
       logger.error(`${req.method} ${req.path} failed`, error);
       res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
     }
@@ -47,6 +50,21 @@ page('/mystery-box', 'mystery-box.html');
 page('/cart', 'cart.html');
 page('/my-orders', 'my-orders.html');
 page('/order-confirmation', 'order-confirmation.html');
+
+// A few live deals for the public home page. No addresses, map points or ids.
+router.get('/api/public/deals', async (req, res) => {
+  try {
+    const [boxes, products] = await Promise.all([listings.listBoxes(), listings.listProducts()]);
+    const deals = [...boxes.slice(0, 5), ...products.filter(p => p.savePercent > 0)].slice(0, 8).map(d => ({
+      type: d.type, name: d.name, vendorName: d.vendorName, image: d.image, category: d.category, brand: d.brand, groceryType: d.groceryType,
+      price: d.price, originalPrice: d.originalPrice, savePercent: d.savePercent, dineIn: !!d.dineIn, pickupStart: d.pickupStart, pickupEnd: d.pickupEnd
+    }));
+    res.set('Cache-Control', 'public, max-age=60').json({ success: true, deals });
+  } catch (error) {
+    logger.error('Public deals failed', error);
+    res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
+  }
+});
 
 router.get('/api/listings', api(async () => {
   const [stores, boxes, products] = await Promise.all([listings.listStores(), listings.listBoxes(), listings.listProducts()]);
@@ -86,7 +104,7 @@ router.post('/api/order/confirm', api(req => orders.placeOrder(req.session.userI
 
 // Stripe sends the customer back here after paying.
 router.get('/checkout/return', async (req, res) => {
-  if (!isCustomer(req)) return res.redirect('/');
+  if (!isCustomer(req)) return res.redirect('/login');
   const checkoutId = positiveInt(req.query.checkout);
   try {
     const status = checkoutId && await orders.confirmReturn(req.session.userId, checkoutId);
@@ -128,6 +146,31 @@ router.post('/api/notifications/read', api(async req => {
   await markAllRead('customer', req.session.userId);
   return {};
 }));
+
+// Deal alerts: off unless the customer turns them on.
+async function alertSettings(userId) {
+  const [[user]] = await pool.execute('SELECT deal_alerts, deal_alerts_favorites_only FROM users WHERE id = ?', [userId]);
+  return { dealAlerts: !!user.deal_alerts, favoritesOnly: !!user.deal_alerts_favorites_only };
+}
+
+router.get('/api/deal-alerts', api(req => alertSettings(req.session.userId)));
+
+router.put('/api/deal-alerts', api(async req => {
+  const { dealAlerts, favoritesOnly } = req.body;
+  if (typeof dealAlerts !== 'boolean' || typeof favoritesOnly !== 'boolean') throw new orders.OrderError(400, 'Choose on or off');
+  await pool.execute('UPDATE users SET deal_alerts = ?, deal_alerts_favorites_only = ? WHERE id = ?', [dealAlerts, favoritesOnly, req.session.userId]);
+  return alertSettings(req.session.userId);
+}));
+
+/* Credit, referrals and codes */
+page('/rewards', 'rewards.html');
+router.get('/api/rewards', api(req => referrals.customerRewards(req.session.userId)));
+router.post('/api/rewards/claim', api(req => referrals.claimPromo(req.session.userId, req.body.code)));
+
+router.get('/r/:code', (req, res) => {
+  if (/^[0-9a-f]{10}$/.test(req.params.code)) req.session.referralCode = req.params.code;
+  res.redirect('/verify-email');
+});
 
 // Mounted before the JSON body parser, because the signature covers the raw body.
 async function stripeWebhook(req, res) {

@@ -1,4 +1,5 @@
 // Runs the real app against a throwaway MySQL database. Nothing here reaches Stripe, Gmail or a map service.
+process.env.LOGIN_LIMIT = '1000';
 process.env.NODE_ENV = 'test';
 process.env.EMAIL_TRANSPORT = 'log';
 process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'error';
@@ -35,7 +36,10 @@ async function stopApp() {
 }
 
 async function resetData() {
-  for (const table of ['notifications', 'transactions', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'scheduled_offers', 'products', 'vendors', 'users']) {
+  // These two refuse DELETE, so only emptying the whole table works.
+  for (const table of ['transactions', 'audit_log']) await pool.query(`TRUNCATE ${table}`);
+  for (const table of ['settlement_events', 'settlement_items', 'settlements', 'promo_claims', 'promo_offers', 'referrals', 'credits', 'support_threads', 'email_log',
+    'contact_notes', 'contact_tags', 'app_settings', 'staff', 'notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
     await pool.query(`DELETE FROM ${table}`);
   }
 }

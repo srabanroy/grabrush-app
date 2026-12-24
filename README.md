@@ -26,7 +26,7 @@ Grabrush now supports both customer food discovery and vendor management of prod
  - Edit & delete existing products (inline updates)
  - Unified catalog endpoint with filter modes (all, premium, discounted, mystery)
  - Schedule time‑bound product discount offers (fixed price or percentage)
- - List scheduled offers with original vs discounted pricing metadata
+ - Offers published now or at midnight on a later date, with repeats, random discounts, editing and history
  - Account summary dashboard (aggregate stats: total orders, monthly earnings, pending orders)
 
 ### Technical / Platform
@@ -44,6 +44,10 @@ Grabrush now supports both customer food discovery and vendor management of prod
 app.js                     # Server bootstrap: middleware, rate limiters, mounts aggregated router, starts server
 database.js                # MySQL pool & helper (executeQuery, testConnection, closeConnection)
 public/                    # Static frontend pages & assets
+  theme.css                # Fonts and colors. style.css, vendor.css, home.css and admin.css build on it
+  dishes/                  # Drawn dishes, shown when an item has no photo
+  home.html
+  for-restaurants.html
   login.html
   verify-email.html
   register.html
@@ -236,7 +240,7 @@ The application will be available at `http://localhost:9000`
 
 ## User & Vendor Flow
 
-1. **Login Page** (`/`) - Users can login with email/password
+1. **Home** (`/`), **Sign in** (`/login`) and **For restaurants** (`/for-restaurants`) - Public pages
 2. **Email Verification** (`/verify-email`) - New users enter email to receive verification link
 3. **Registration** (`/register?token=...`) - Complete registration after email verification
 4. **Food Photos** (`/food-photos`) - Authenticated customers see random food photos
@@ -282,8 +286,8 @@ Base: `http://localhost:9000`
 | GET  | /vendor/dashboard/metrics | Dashboard metrics (today, ready, completed) |
 | GET  | /vendor/orders?limit=20 | Recent orders (LIMIT inlined & validated) |
 | PUT  | /vendor/orders/:id/status | Update order status (in_progress, ready, completed) |
-| POST | /vendor/scheduled-offers | Batch create scheduled product discount offers |
-| GET  | /vendor/scheduled-offers | List scheduled offers with product info |
+| GET, POST | /vendor/offers | List offers, or create them now or for a later date |
+| PUT, DELETE | /vendor/offers/:id | Edit an unsold offer, or unpublish it |
 | GET  | /vendor/account/summary | Vendor profile + aggregate stats |
 
 ### Product Create Request Body
@@ -321,63 +325,6 @@ Base: `http://localhost:9000`
 ```
 
 ### Example Metrics Response
-### Scheduled Offers Request Body
-Batch endpoint accepts an array of offers; each offer defines date/time window and a discount model:
-```json
-{
-  "offers": [
-    {
-      "product_id": 42,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "15:00",
-      "offer_end_time": "18:00",
-      "discount_enabled": true,
-      "discount_type": "fixed_price",
-      "new_price": 5.50,
-      "is_recurring": false
-    },
-    {
-      "product_id": 43,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "09:00",
-      "offer_end_time": "11:00",
-      "discount_enabled": true,
-      "discount_type": "percentage",
-      "discount_percentage": 20,
-      "is_recurring": true
-    }
-  ]
-}
-```
-Rules:
-* Provide `new_price` when `discount_type` = fixed_price.
-* Provide `discount_percentage` (0–100) when `discount_type` = percentage.
-* Empty or missing optional fields are normalized to `null` server-side to keep inserts stable.
-
-### Scheduled Offers List Response (Example)
-```json
-{
-  "success": true,
-  "data": [
-    {
-      "id": 7,
-      "vendor_id": 3,
-      "product_id": 42,
-      "offer_date": "2025-11-10",
-      "offer_start_time": "15:00:00",
-      "offer_end_time": "18:00:00",
-      "discount_enabled": 1,
-      "discount_type": "fixed_price",
-      "new_price": 5.50,
-      "discount_percentage": null,
-      "is_recurring": 0,
-      "product_name": "Chicken Wrap",
-      "original_price": 8.99
-    }
-  ]
-}
-```
-
 ### Account Summary Response (Example)
 ```json
 {
@@ -427,7 +374,8 @@ products(id, vendor_id FK, image_url, name, description, category, quantity, pri
 mystery_boxes(id, vendor_id FK, title, price, quantity, pickup_start_time, pickup_end_time, created_at, updated_at)
 mystery_box_items(id, mystery_box_id FK, product_id FK, quantity, created_at)
 orders(id, vendor_id FK, user_id FK, mystery_box_id FK NULL, product_id FK NULL, order_type ENUM('product','mystery_box'), price, description, pickup_start_time, pickup_end_time, status ENUM('in_progress','ready','completed'), created_at, updated_at)
-scheduled_offers(id, vendor_id FK, product_id FK, offer_date DATE, offer_start_time TIME, offer_end_time TIME, discount_enabled BOOL, discount_type ENUM('fixed_price','percentage'), new_price DECIMAL NULL, discount_percentage DECIMAL NULL, is_recurring BOOL, created_at, updated_at)
+offers(id, vendor_id FK, product_id FK, discount_percent, random_min/max, offer_date, slot_start, slot_end, publish_at, starts_at, ends_at, repeats, series_id, announced_at, cancelled_at)
+scheduled_offers: no longer used. Kept so old rows aren't lost.
 ```
 
 ## Development Tips
@@ -462,6 +410,49 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 | `EMAIL_TRANSPORT=log` | Writes emails to the log and sends nothing. Use it for local work. |
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
+
+## Offers and dine-in
+
+- An offer is on sale from `publish_at` until `ends_at`. That is worked out from the time on every request, so nothing has to
+  run at midnight. The once-a-minute upkeep only plans the next repeat and sends deal alerts. Slots use the store's time zone.
+- Dine-in items are sold for today's dine-in hours only, and the price includes the service charge.
+- A dine-in order not marked as served 30 minutes after its slot becomes `unfulfilled` and is partly refunded, at the vendor's
+  rate (10% or more, `vendors.dine_in_refund_percent`).
+
+## Groceries
+
+A product in the `grocery` category needs a brand and an `expiry_date` at least 3 days away (`minGroceryExpiryDays` in
+`src/config.js`), counted in the store's own time zone. It is hidden and can't be bought once it gets closer than that.
+Groceries are picked up within 24 hours of ordering. Pickup reminders go out in the app and by email 3 hours and 1 hour
+before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to stores that haven't sent theirs yet.
+
+## Back office
+
+`/admin` is for the team only, with its own accounts. Create the first one with
+`ADMIN_PASSWORD='...' npm run create-admin -- you@example.com "Your Name"`, then invite the rest from the Team page.
+
+- Roles are in `src/staff.js`. Admins can do everything. Support sees the inbox and customer records. Every endpoint checks the
+  role, and every change goes to the activity log.
+- The `transactions` and `audit_log` tables refuse updates and deletes through database triggers. If the database user may not
+  create triggers, the app logs a warning when it starts.
+- Payouts: from 2 AM (`DEFAULT_TIME_ZONE`) each vendor's finished orders become one invoice and one Stripe transfer. A failed
+  transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
+- Deleting an account erases the person's details and keeps the orders and payments.
+- Referrals start on, at $5 for each person and up to 10 friends. Admins change the rules or turn them off under Referrals and codes. Credit lowers what the customer pays, never what the vendor earns.
+
+| Setting | What it does |
+| --- | --- |
+| `COMMISSION_PERCENT` | GrabRush's share of vendor sales. Default `0`. Only a starting value: once an admin changes the commission under Payouts, that wins. Admins can also set a rate per vendor. |
+| `INBOUND_EMAIL_SECRET` | Turns on `POST /inbound/email`, for a mail service to deliver support email as JSON (`from`, `subject`, `text`, `messageId`) with the secret in `X-Inbound-Secret`. |
+
+## Try it on your computer
+
+`npm run demo` starts the app at http://localhost:9000 with sample stores. Payments and email are faked,
+so nothing is charged or sent. It needs a local MySQL and only uses a database named `grabrush_demo`.
+
+- Set `DEMO_DB_PORT`, `DEMO_DB_USER` and `DEMO_DB_PASSWORD` if yours is not root with no password on 3306.
+- `npm run demo -- --reset` starts again with fresh sample data. Pickup times are set when the data is added.
+- Customer `cust@test.local`, vendor `vend@test.local`, back office `admin@test.local` and `support@test.local`, all with password `Pass1234`. These exist only in the demo.
 
 ## Tests
 

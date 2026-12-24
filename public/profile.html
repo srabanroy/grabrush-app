@@ -3,46 +3,26 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Grabrush - Profile</title>
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>GrabRush - Profile</title>
   <link rel="stylesheet" href="/style.css" />
-  <style>
-    body { max-width: 100% !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
-    .profile-page { max-width: 980px; margin: 0 auto; padding: 20px 16px 80px; }
-    .profile-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
-    .profile-card { border:1px solid #e0e0e0; border-radius:12px; padding:16px; background:#fff; }
-    .profile-name { font-size:20px; font-weight:700; margin:0 0 6px; }
-    .profile-subtitle { color:#666; margin:0; font-size:14px; }
-    .section-title { font-size:16px; font-weight:700; margin:20px 0 10px; }
-    .pill { display:inline-flex; align-items:center; gap:6px; background:#f5f5f5; border-radius:999px; padding:6px 10px; font-size:12px; color:#333; }
-    .favorites-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:12px; }
-    .fav-card { border:1px solid #e0e0e0; border-radius:10px; padding:12px; background:#fff; }
-    .fav-title { font-weight:600; margin:0 0 6px; }
-    .fav-meta { color:#666; font-size:12px; margin:0; }
-    .orders-list { display:flex; flex-direction:column; gap:10px; }
-    .order-row { display:flex; justify-content:space-between; border:1px solid #e0e0e0; border-radius:10px; padding:12px; }
-    .order-left { display:flex; flex-direction:column; gap:4px; }
-    .order-id { font-weight:600; }
-    .order-meta { color:#666; font-size:12px; }
-  </style>
 </head>
 <body>
-  <div class="profile-page">
-    <div class="profile-header">
-      <a href="/welcome" class="location-button">Back to Home</a>
-    </div>
+  <div class="app-container">
+    <header class="app-header"><div class="header-top"><h1 class="page-title" id="profileName">Your profile</h1></div></header>
+    <main class="main-content orders-page">
+      <section class="my-order"><p>Spent in the last 7 days</p><p class="reward-balance" id="profileSpend">$0.00</p></section>
+      <div class="account-links"><a href="/my-orders">My orders</a><a href="/rewards">My credit</a><a href="/support">Get help</a></div>
 
-    <div class="profile-card">
-      <div class="profile-name" id="profileName">User</div>
-      <p class="profile-subtitle" id="profileSpend">Weekly spend: $0.00</p>
-    </div>
+      <h2 class="section-title">Favorites</h2>
+      <div class="favorites-list" id="favoritesGrid"></div>
+      <p id="favoritesEmpty" class="listing-empty" hidden>No favorites yet. Tap the heart on a store to save it.</p>
 
-    <div class="section-title">Favorites</div>
-    <div class="favorites-grid" id="favoritesGrid"></div>
-    <div id="favoritesEmpty" class="profile-subtitle" style="display:none;">No favorites yet.</div>
-
-    <div class="section-title">Recent Orders <a href="/my-orders" style="font-size:14px;color:#2e7d32">See all</a></div>
-    <div class="orders-list" id="ordersList"></div>
-    <div id="ordersEmpty" class="profile-subtitle" style="display:none;">No recent orders.</div>
+      <div class="section-header section-title"><h2>Recent orders</h2><a href="/my-orders" class="see-all-link">See all</a></div>
+      <div id="ordersList"></div>
+      <p id="ordersEmpty" class="listing-empty" hidden>No orders yet.</p>
+    </main>
+    <nav class="bottom-nav" data-nav="account"></nav>
   </div>
 
   <script src="/common.js"></script>
@@ -52,36 +32,33 @@
       const data = await res.json();
       if (!data.success) return;
 
-      document.getElementById('profileName').textContent = data.name || 'User';
-      document.getElementById('profileSpend').textContent = `Weekly spend: $${Number(data.weeklySpend || 0).toFixed(2)}`;
+      document.getElementById('profileName').textContent = data.name || 'Your profile';
+      document.getElementById('profileSpend').textContent = GR.money(data.weeklySpend);
 
       const favoritesGrid = document.getElementById('favoritesGrid');
       const favoritesEmpty = document.getElementById('favoritesEmpty');
       if (Array.isArray(data.favorites) && data.favorites.length) {
         favoritesGrid.innerHTML = data.favorites.map(fav => `
-          <div class="fav-card">
-            <div class="fav-title"><a href="/vendor-profile?${fav.id ? `id=${Number(fav.id)}` : `name=${encodeURIComponent(fav.name)}`}">${GR.esc(fav.name)}</a></div>
-            <div class="fav-meta">${fav.type === 'grocery' ? 'Grocery' : 'Restaurant'}</div>
-          </div>
+          <div class="favorite-card"><div class="favorite-card-content">
+            <h4><a href="/vendor-profile?${fav.id ? `id=${Number(fav.id)}` : `name=${encodeURIComponent(fav.name)}`}">${GR.esc(fav.name)}</a></h4>
+            <p>${fav.type === 'grocery' ? 'Grocery' : 'Restaurant'}</p>
+          </div></div>
         `).join('');
       } else {
-        favoritesEmpty.style.display = 'block';
+        favoritesEmpty.hidden = false;
       }
 
       const ordersList = document.getElementById('ordersList');
       const ordersEmpty = document.getElementById('ordersEmpty');
       if (Array.isArray(data.orders) && data.orders.length) {
         ordersList.innerHTML = data.orders.map(order => `
-          <div class="order-row">
-            <div class="order-left">
-              <div class="order-id">Order #${order.id}</div>
-              <div class="order-meta">${new Date(order.created_at).toLocaleDateString()} • ${String(order.status || 'placed').replace('_', ' ')}</div>
-            </div>
-            <div class="order-right">$${Number(order.price || 0).toFixed(2)}</div>
-          </div>
+          <div class="my-order"><div class="my-order-top">
+            <div><strong>Order #${order.id}</strong><br>${new Date(order.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${String(order.status || 'placed').replace('_', ' ')}</div>
+            <span class="my-order-price">${GR.money(order.price)}</span>
+          </div></div>
         `).join('');
       } else {
-        ordersEmpty.style.display = 'block';
+        ordersEmpty.hidden = false;
       }
     }
 

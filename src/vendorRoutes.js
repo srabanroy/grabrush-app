@@ -5,6 +5,12 @@ const multer = require('multer');
 const { body, validationResult } = require('express-validator');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
+const config = require('./config');
+const offers = require('./offers');
+const settlements = require('./settlements');
+const { AdminError } = require('./staff');
+const { isGrocery, freshEnough } = require('./listings');
+const { validTimeZone, isCalendarDate, dateOnly } = require('./dates');
 const { notify, listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
@@ -73,6 +79,48 @@ function pickupWindowError(start, end) {
   return null;
 }
 
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const extraRules = [
+  body('brand').optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage('Brand is too long'),
+  body('size').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Size is too long'),
+  body('grocery_type').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Aisle is too long'),
+  body('expiry_date').optional({ checkFalsy: true }).custom(isCalendarDate).withMessage('Expiry date is not valid'),
+  body('dine_in_enabled').optional().isBoolean(),
+  body('dine_in_start').optional({ checkFalsy: true }).matches(CLOCK).withMessage('Dine-in start time is not valid'),
+  body('dine_in_end').optional({ checkFalsy: true }).matches(CLOCK).withMessage('Dine-in end time is not valid'),
+  body('service_charge_percent').optional({ checkFalsy: true }).isFloat({ min: 0, max: 50 }).withMessage('Service charge must be between 0 and 50 percent')
+];
+
+// Says what is wrong with the dine-in settings, or null. The product may mix saved and new values.
+function dineInError(product) {
+  if (!normalizeBoolean(product.dine_in_enabled)) return null;
+  if (isGrocery(product)) return 'Groceries can\'t be dine-in';
+  if (!product.dine_in_start || !product.dine_in_end) return 'Set the dine-in hours';
+  if (String(product.dine_in_end).slice(0, 5) <= String(product.dine_in_start).slice(0, 5)) return 'Dine-in must end after it starts';
+  return null;
+}
+
+// Says what stops a grocery item from being listed, or null.
+function groceryError(product, timeZone) {
+  if (!isGrocery(product)) return null;
+  if (!product.brand) return 'Brand is required for groceries';
+  if (!product.expiry_date) return 'Expiry date is required for groceries';
+  if (!freshEnough(product, timeZone)) return `Groceries must have at least ${config.minGroceryExpiryDays} days left before they expire`;
+  return null;
+}
+
+// The browser tells us the store's time zone, which decides what "today" is there.
+async function storeTimeZone(vendorId, sent) {
+  const zone = validTimeZone(sent);
+  if (zone) {
+    await executeQuery('UPDATE vendors SET time_zone = ? WHERE id = ?', [zone, vendorId]);
+    return zone;
+  }
+  const result = await executeQuery('SELECT time_zone FROM vendors WHERE id = ?', [vendorId]);
+  return result.success && result.data.length ? result.data[0].time_zone : null;
+}
+
 // Orders a vendor should see: paid ones, including those the customer later cancelled.
 const VISIBLE_ORDER = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AND o.cancelled_at IS NULL)";
 const EARNING_ORDER = "status IN ('in_progress','ready','completed')";
@@ -112,7 +160,8 @@ router.post('/products',
     body('is_premium').optional().isBoolean(),
     body('enable_today').optional().isBoolean(),
     body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
-    body('pickup_end_time').optional({ checkFalsy: true }).isISO8601()
+    body('pickup_end_time').optional({ checkFalsy: true }).isISO8601(),
+    ...extraRules
   ],
   async (req, res) => {
     try {
@@ -128,14 +177,22 @@ router.post('/products',
       }
 
       const { image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today } = req.body;
-      const windowError = pickupWindowError(pickup_start_time, pickup_end_time);
+      const grocery = isGrocery(req.body);
+      const { brand, size, grocery_type, expiry_date } = grocery ? req.body : {};
+      const windowError = pickupWindowError(pickup_start_time, pickup_end_time)
+        || dineInError(req.body)
+        || groceryError(req.body, await storeTimeZone(vendorId, req.body.time_zone));
+      const dineIn = normalizeBoolean(req.body.dine_in_enabled);
       if (windowError || (image_url && !isImageUrl(image_url))) {
         removeUploadedFile(req.file);
         return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
       }
       const resolvedImageUrl = req.file ? `/uploads/products/${req.file.filename}` : (image_url || null);
-      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0];
+      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, expiry_date,
+        dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
+        brand || null, size || null, grocery_type || null, expiry_date || null,
+        dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent) || 0 : 0];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
         removeUploadedFile(req.file);
@@ -161,7 +218,8 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
   body('is_premium').optional().isBoolean(),
   body('enable_today').optional().isBoolean(),
   body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
-  body('pickup_end_time').optional({ checkFalsy: true }).isISO8601()
+  body('pickup_end_time').optional({ checkFalsy: true }).isISO8601(),
+  ...extraRules
 ], async (req, res) => {
   try {
     const vendorId = req.session.userId; const productId = req.params.id;
@@ -174,25 +232,30 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         details: errors.array().map(e => ({ field: e.path || e.param, message: e.msg }))
       });
     }
-    const verify = await executeQuery('SELECT id, image_url FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
+    const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) {
       removeUploadedFile(req.file);
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
-    const windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    let windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    if (!windowError) windowError = dineInError({ ...existingProduct, ...req.body });
+    if (!windowError && ['category', 'brand', 'expiry_date'].some(f => req.body[f] !== undefined)) {
+      windowError = groceryError({ ...existingProduct, ...req.body }, await storeTimeZone(vendorId, req.body.time_zone));
+    }
     if (windowError || (req.body.image_url && !isImageUrl(req.body.image_url))) {
       removeUploadedFile(req.file);
       return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
     }
-    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today'];
+    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'];
     const updates = []; const params = [];
     fields.forEach(f => {
       if(req.body[f] !== undefined) {
         updates.push(`${f} = ?`);
-        if (f === 'is_premium' || f === 'enable_today') params.push(normalizeBoolean(req.body[f]) ? 1 : 0);
+        if (['is_premium','enable_today','dine_in_enabled'].includes(f)) params.push(normalizeBoolean(req.body[f]) ? 1 : 0);
         else if (f === 'pickup_start_time' || f === 'pickup_end_time') params.push(toDate(req.body[f]));
-        else if (f === 'discount') params.push(req.body[f] || 0);
+        else if (f === 'discount' || f === 'service_charge_percent') params.push(req.body[f] || 0);
+        else if (['brand','size','grocery_type','expiry_date','dine_in_start','dine_in_end'].includes(f)) params.push(req.body[f] || null);
         else params.push(req.body[f]);
       }
     });
@@ -256,11 +319,12 @@ router.get('/products', requireVendor, async (req, res) => {
 router.get('/catalog', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId; const filter = (req.query.filter || 'all').toLowerCase();
-    const productsResult = await executeQuery('SELECT id, image_url, name, description, price, discount, quantity, is_premium, enable_today, created_at FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
+    const productsResult = await executeQuery('SELECT id, image_url, name, description, category, brand, size, expiry_date, price, discount, quantity, is_premium, enable_today, created_at FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     const boxesResult = await executeQuery('SELECT id, title, description, image_url, price, original_price, quantity, is_active, pickup_start_time, pickup_end_time, created_at FROM mystery_boxes WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     if(!productsResult.success || !boxesResult.success) return res.status(500).json({ success:false, error:'Failed to load catalog' });
+    const timeZone = await storeTimeZone(vendorId);
     let items = [];
-    items.push(...productsResult.data.map(p => ({ id:p.id, image_url:p.image_url, name:p.name, description:p.description, price:p.price, discount:p.discount, quantity:p.quantity, is_premium: !!p.is_premium, enable_today: !!p.enable_today, type:'product', created_at:p.created_at })));
+    items.push(...productsResult.data.map(p => ({ id:p.id, image_url:p.image_url, name:p.name, description:p.description, price:p.price, discount:p.discount, quantity:p.quantity, is_premium: !!p.is_premium, enable_today: !!p.enable_today, brand:p.brand, size:p.size, fresh_until: isGrocery(p) ? dateOnly(p.expiry_date) : null, blocked: groceryError(p, timeZone), type:'product', created_at:p.created_at })));
     items.push(...boxesResult.data.map(b => ({ ...b, is_active: !!b.is_active, type:'mystery_box' })));
     if(filter === 'mystery') items = items.filter(i => i.type === 'mystery_box');
     else if(filter === 'premium') items = items.filter(i => i.type === 'product' && i.is_premium);
@@ -314,6 +378,7 @@ router.post('/mystery-boxes',
         const [rows] = await connection.execute(fetchQuery, [boxId]);
         await connection.commit();
         res.status(201).json({ success: true, data: rows[0] });
+        offers.announceBox(rows[0]).catch(error => logger.error('Announcing the mystery box failed', error));
       } catch (txErr) {
         await connection.rollback();
         logger.error('Transaction error creating mystery box', txErr);
@@ -414,7 +479,7 @@ router.get('/orders', requireVendor, async (req, res) => {
     const rawLimit = parseInt(req.query.limit, 10);
     const safeLimit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 20;
     // Inline limit to avoid prepared statement issues with LIMIT ? on some MySQL versions
-    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
+    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
       COALESCE(o.item_name, CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END) AS item_title,
       CASE WHEN o.order_type = 'mystery_box' THEN (
         SELECT GROUP_CONCAT(DISTINCT prod.name SEPARATOR ', ')
@@ -442,13 +507,13 @@ router.put('/orders/:id/status', requireVendor, async (req, res) => {
     const vendorId = req.session.userId; const orderId = req.params.id; const { status } = req.body;
     const allowed = ['in_progress', 'ready', 'completed'];
     if (!allowed.includes(status)) return res.status(400).json({ success: false, error: 'Invalid status value' });
-    const verifyResult = await executeQuery('SELECT id, user_id, status FROM orders WHERE id = ? AND vendor_id = ?', [orderId, vendorId]);
+    const verifyResult = await executeQuery('SELECT id, user_id, status, dine_in FROM orders WHERE id = ? AND vendor_id = ?', [orderId, vendorId]);
     if (!verifyResult.success || verifyResult.data.length === 0) return res.status(404).json({ success: false, error: 'Order not found' });
     const updateResult = await executeQuery(`UPDATE orders SET status = ? WHERE id = ? AND ${EARNING_ORDER}`, [status, orderId]);
     if (!updateResult.success) return res.status(500).json({ success: false, error: updateResult.error });
-    if (!updateResult.data.affectedRows) return res.status(409).json({ success: false, error: 'This order was cancelled' });
+    if (!updateResult.data.affectedRows) return res.status(409).json({ success: false, error: 'This order is already closed' });
     if (status === 'ready' && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'ready') {
-      await notify('customer', verifyResult.data[0].user_id, { title: `Order #${orderId} is ready for pickup`, link: '/my-orders' });
+      await notify('customer', verifyResult.data[0].user_id, { title: verifyResult.data[0].dine_in ? `Your table is ready: order #${orderId}` : `Order #${orderId} is ready for pickup`, link: '/my-orders' });
     }
     res.json({ success: true, data: { id: orderId, status } });
   } catch (error) {
@@ -457,127 +522,71 @@ router.put('/orders/:id/status', requireVendor, async (req, res) => {
   }
 });
 
-// Create scheduled offers
-router.post('/scheduled-offers', requireVendor, [
-  body('offers').isArray({ min: 1 }).withMessage('offers must be non-empty array'),
-  body('offers.*.product_id').isInt().withMessage('product_id must be integer'),
-  body('offers.*.offer_date').matches(/^\d{4}-\d{2}-\d{2}$/).withMessage('offer_date must be in YYYY-MM-DD format'),
-  body('offers.*.offer_start_time').matches(/^([0-1][0-9]|2[0-3]):[0-5][0-9]$/).withMessage('offer_start_time must be valid time'),
-  body('offers.*.offer_end_time').matches(/^([0-1][0-9]|2[0-3]):[0-5][0-9]$/).withMessage('offer_end_time must be valid time'),
-  body('offers.*.discount_enabled').optional({ nullable: true }).isBoolean(),
-  body('offers.*.discount_type').optional({ nullable: true }).isIn(['fixed_price', 'percentage']),
-  body('offers.*.new_price').optional({ nullable: true }).isFloat({ min: 0 }),
-  body('offers.*.discount_percentage').optional({ nullable: true }).isFloat({ min: 0, max: 100 }),
-  body('offers.*.is_recurring').optional({ nullable: true }).isBoolean()
-], async (req, res) => {
-  try {
-    const vendorId = req.session.userId;
+/* Offers: timed discounts, published now or on a later date */
+const offerRules = [
+  body('offer_date').custom(isCalendarDate).withMessage('Choose a date'),
+  body('slot_start').matches(CLOCK).withMessage('Choose a start time'),
+  body('slot_end').matches(CLOCK).withMessage('Choose an end time'),
+  body('discount_percent').isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent')
+];
+
+function offerApi(handler, status = 200) {
+  return async (req, res) => {
     const errors = validationResult(req);
-    if (!errors.isEmpty()) return res.status(400).json({ success: false, error: 'Validation failed', details: errors.array() });
-
-    const { offers } = req.body;
-    const connection = await pool.getConnection();
+    if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg });
     try {
-      await connection.beginTransaction();
-
-      for (const offer of offers) {
-        // Verify product belongs to vendor
-        const productCheck = await connection.execute('SELECT id FROM products WHERE id = ? AND vendor_id = ?', [offer.product_id, vendorId]);
-        if (productCheck[0].length === 0) {
-          await connection.rollback();
-          return res.status(403).json({ success: false, error: `Product ${offer.product_id} not found or does not belong to vendor` });
-        }
-
-        // Normalize values (avoid undefined which breaks prepared statements)
-        const discountType = offer.discount_type || 'fixed_price';
-        const discountEnabled = offer.discount_enabled !== false;
-        // Normalize numeric inputs (avoid empty string / undefined)
-        const rawNewPrice = offer.new_price;
-        const rawPct = offer.discount_percentage;
-        const newPrice = discountType === 'fixed_price'
-          ? (rawNewPrice === '' || rawNewPrice === undefined || rawNewPrice === null ? null : Number(rawNewPrice))
-          : null;
-        const discountPct = discountType === 'percentage'
-          ? (rawPct === '' || rawPct === undefined || rawPct === null ? null : Number(rawPct))
-          : null;
-        const startTime = offer.offer_start_time || '00:00';
-        const endTime = offer.offer_end_time || '23:59';
-
-        // Additional guard: if discount enabled and fixed price chosen but no newPrice provided -> validation error
-        if (discountEnabled && discountType === 'fixed_price' && newPrice === null) {
-          await connection.rollback();
-          return res.status(400).json({ success: false, error: `Missing new_price for product ${offer.product_id}` });
-        }
-        if (discountEnabled && discountType === 'percentage' && (discountPct === null || isNaN(discountPct))) {
-          await connection.rollback();
-          return res.status(400).json({ success: false, error: `Missing discount_percentage for product ${offer.product_id}` });
-        }
-
-        try {
-        await connection.execute(
-          `INSERT INTO scheduled_offers (vendor_id, product_id, offer_date, offer_start_time, offer_end_time, discount_enabled, discount_type, new_price, discount_percentage, is_recurring) 
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
-            vendorId,
-            offer.product_id,
-            offer.offer_date,
-            startTime,
-            endTime,
-            discountEnabled ? 1 : 0,
-            discountType,
-            newPrice,
-            discountPct,
-            offer.is_recurring ? 1 : 0
-          ]
-        );
-        } catch (innerErr) {
-          logger.error('Scheduled offer insert failed', { message: innerErr.message, product_id: offer.product_id, params: { startTime, endTime, discountEnabled, discountType, newPrice, discountPct } });
-          throw innerErr; // triggers outer catch for rollback
-        }
-      }
-
-      await connection.commit();
-      res.status(201).json({ success: true, message: `${offers.length} offer(s) scheduled successfully` });
-    } catch (txErr) {
-      await connection.rollback();
-      logger.error('Transaction error creating scheduled offers', txErr);
-      res.status(500).json({ success: false, error: 'Failed to create scheduled offers' });
-    } finally {
-      connection.release();
+      res.status(status).json({ success: true, ...(await handler(req)) });
+    } catch (error) {
+      if (error instanceof offers.OfferError || error instanceof AdminError) return res.status(error.status).json({ success: false, error: error.message });
+      logger.error(`${req.method} ${req.path} failed`, error);
+      res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
     }
-  } catch (error) {
-    logger.error('Create scheduled offers error', error);
-    res.status(500).json({ success: false, error: 'Failed to create scheduled offers' });
-  }
-});
+  };
+}
 
-// List scheduled offers
-router.get('/scheduled-offers', requireVendor, async (req, res) => {
-  try {
-    const vendorId = req.session.userId;
-    const query = `SELECT so.*, p.name AS product_name, p.price AS original_price 
-                   FROM scheduled_offers so 
-                   JOIN products p ON so.product_id = p.id 
-                   WHERE so.vendor_id = ? 
-                   ORDER BY so.offer_date DESC, so.offer_start_time ASC`;
-    const result = await executeQuery(query, [vendorId]);
-    if (!result.success) return res.status(500).json({ success: false, error: result.error });
-    res.json({ success: true, data: result.data });
-  } catch (error) {
-    logger.error('List scheduled offers error', error);
-    res.status(500).json({ success: false, error: 'Failed to list scheduled offers' });
-  }
-});
+router.get('/offers', requireVendor, offerApi(async req => ({ offers: await offers.listOffers(req.session.userId) })));
+
+router.post('/offers', requireVendor, [
+  body('items').isArray({ min: 1, max: 50 }).withMessage('Choose at least one item'),
+  body('items.*.product_id').isInt({ min: 1 }).withMessage('Choose items from your catalog'),
+  body('items.*.discount_percent').isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent'),
+  body('publish').isIn(['now', 'later']).withMessage('Choose when to publish'),
+  body('repeats').optional().isIn(['none', 'daily', 'weekly', 'monthly']).withMessage('Unknown repeat setting'),
+  body('random_min').optional({ nullable: true }).isInt({ min: 1, max: 95 }).withMessage('The random range must be between 1 and 95 percent'),
+  body('random_max').optional({ nullable: true }).isInt({ min: 1, max: 95 }).withMessage('The random range must be between 1 and 95 percent'),
+  ...offerRules.slice(0, 3)
+], offerApi(async req => {
+  const timeZone = await storeTimeZone(req.session.userId, req.body.time_zone);
+  return { offers: await offers.createOffers(req.session.userId, req.body, timeZone) };
+}, 201));
+
+router.put('/offers/:id', requireVendor, offerRules, offerApi(async req => {
+  const timeZone = await storeTimeZone(req.session.userId, req.body.time_zone);
+  return { offer: await offers.updateOffer(req.session.userId, Number(req.params.id), req.body, timeZone) };
+}));
+
+router.delete('/offers/:id', requireVendor, offerApi(async req => {
+  await offers.unpublishOffer(req.session.userId, Number(req.params.id));
+  return {};
+}));
+
+// Payouts and their invoices
+router.get('/payouts', requireVendor, (req, res) => sendVendorPage(res, 'vendor-payouts.html'));
+router.get('/settlements', requireVendor, offerApi(async req => ({ settlements: await settlements.listSettlements({ vendorId: req.session.userId }) })));
+router.get('/settlements/:id', requireVendor, offerApi(async req => {
+  const { events, error, attempts, ...invoice } = await settlements.getSettlement(Number(req.params.id), req.session.userId);
+  return { invoice };
+}));
 
 // Account summary (vendor info + stats)
 router.get('/account/summary', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId;
-    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact, business_type, logo_url, lat, lng, closing_time FROM vendors WHERE id = ?', [vendorId]);
+    const vendorInfo = await executeQuery('SELECT id, business_name, email, location, business_contact, business_type, logo_url, lat, lng, closing_time, dine_in_refund_percent FROM vendors WHERE id = ?', [vendorId]);
     if(!vendorInfo.success || vendorInfo.data.length === 0) return res.status(404).json({ success:false, error:'Vendor not found' });
     const [totalOrders, monthlyEarnings, pendingOrders] = await Promise.all([
       executeQuery(`SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER}`, [vendorId]),
-      executeQuery(`SELECT COALESCE(SUM(price),0) AS s FROM orders WHERE vendor_id = ? AND ${EARNING_ORDER} AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())`, [vendorId]),
+      executeQuery(`SELECT COALESCE(SUM(price - COALESCE(refund_amount, 0) - refund_credit),0) AS s FROM orders WHERE vendor_id = ? AND status IN ('in_progress','ready','completed','unfulfilled') AND YEAR(created_at)=YEAR(CURDATE()) AND MONTH(created_at)=MONTH(CURDATE())`, [vendorId]),
       executeQuery("SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND status = 'in_progress'", [vendorId])
     ]);
     if(!totalOrders.success || !monthlyEarnings.success || !pendingOrders.success) return res.status(500).json({ success:false, error:'Failed to compute stats' });
@@ -594,6 +603,7 @@ router.put('/account', requireVendor, [
   body('business_contact').trim().notEmpty().withMessage('Phone is required').isLength({ max: 20 }).withMessage('Phone is too long'),
   body('business_type').isIn(['restaurant', 'grocery']).withMessage('Choose restaurant or grocery'),
   body('closing_time').optional({ checkFalsy: true }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Closing time is not valid'),
+  body('dine_in_refund_percent').optional().isInt({ min: config.minDineInRefundPercent, max: 100 }).withMessage(`Dine-in refund must be between ${config.minDineInRefundPercent} and 100 percent`),
   body('logo_url').optional({ checkFalsy: true }).custom(isImageUrl).withMessage('Logo URL must start with http:// or https://'),
   body('lat').optional({ checkFalsy: true }).isFloat({ min: -90, max: 90 }).withMessage('Latitude is not valid'),
   body('lng').optional({ checkFalsy: true }).isFloat({ min: -180, max: 180 }).withMessage('Longitude is not valid')
@@ -603,8 +613,8 @@ router.put('/account', requireVendor, [
   const { location, business_contact, business_type, closing_time, logo_url, lat, lng } = req.body;
   const hasPoint = lat !== undefined && lat !== null && lat !== '' && lng !== undefined && lng !== null && lng !== '';
   const result = await executeQuery(
-    'UPDATE vendors SET location = ?, business_contact = ?, business_type = ?, closing_time = ?, logo_url = ?, lat = ?, lng = ? WHERE id = ?',
-    [location, business_contact, business_type, closing_time || null, logo_url || null, hasPoint ? lat : null, hasPoint ? lng : null, req.session.userId]);
+    'UPDATE vendors SET location = ?, business_contact = ?, business_type = ?, closing_time = ?, logo_url = ?, lat = ?, lng = ?, dine_in_refund_percent = COALESCE(?, dine_in_refund_percent) WHERE id = ?',
+    [location, business_contact, business_type, closing_time || null, logo_url || null, hasPoint ? lat : null, hasPoint ? lng : null, req.body.dine_in_refund_percent ?? null, req.session.userId]);
   if (!result.success) return res.status(500).json({ success: false, error: 'Failed to save' });
   res.json({ success: true });
 });

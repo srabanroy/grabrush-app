@@ -2,12 +2,13 @@
   const { esc, money, request, toast } = GR;
   const page = document.getElementById('ordersPage');
   const dialog = document.getElementById('cancelDialog');
-  const labels = { in_progress: 'Being prepared', ready: 'Ready for pickup', completed: 'Picked up', cancelled: 'Cancelled' };
+  const labels = { in_progress: 'Being prepared', ready: 'Ready for pickup', completed: 'Picked up', cancelled: 'Cancelled', unfulfilled: 'Not fulfilled' };
   let orders = [];
   let cancelling = null;
 
   function refundText(order) {
-    if (order.refundStatus === 'refunded') return `Refund of ${money(order.refundAmount)} started. Banks usually take 5 to 10 business days.`;
+    const credit = order.refundCredit > 0 ? ` ${money(order.refundCredit)} is back in your credit.` : '';
+    if (order.refundStatus === 'refunded') return `${order.refundAmount > 0 ? `Refund of ${money(order.refundAmount)} started. Banks usually take 5 to 10 business days.` : ''}${credit}`;
     if (order.refundStatus === 'pending' || order.refundStatus === 'failed') return `Refund of ${money(order.refundAmount)} is being processed.`;
     return '';
   }
@@ -18,12 +19,12 @@
     const cancel = !open || missed ? ''
       : order.canCancel
         ? `<button type="button" class="order-cancel" data-cancel="${order.id}">Cancel order</button><span class="order-note">Free until ${GR.time(order.cancelBy)}, ${GR.day(order.cancelBy)}</span>`
-        : '<span class="order-note">Can\'t be cancelled within 3 hours of pickup</span>';
+        : `<span class="order-note">Can't be cancelled within 3 hours of ${order.dineIn ? 'dine-in' : 'pickup'}</span>`;
     return `<article class="my-order">
-      <div class="my-order-top"><strong>Order #${order.id}</strong><span class="order-pill ${missed ? 'cancelled' : order.status}">${missed ? 'Pickup missed' : labels[order.status]}</span></div>
+      <div class="my-order-top"><strong>Order #${order.id}</strong><span class="order-pill ${missed ? 'cancelled' : order.status}">${missed ? (order.dineIn ? 'Dine-in ended' : 'Pickup missed') : order.dineIn && order.status === 'ready' ? 'Table ready' : order.dineIn && order.status === 'completed' ? 'Served' : labels[order.status]}</span></div>
       <p class="my-order-name">${order.quantity} × ${esc(order.name)}</p>
       <p>${esc(order.vendorName)}${order.pickupLocation ? `, ${esc(order.pickupLocation)}` : ''}</p>
-      ${order.status === 'cancelled' ? `<p>${refundText(order)}</p>` : `<p>Pickup: <strong>${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</strong></p>`}
+      ${['cancelled', 'unfulfilled'].includes(order.status) ? `<p>${refundText(order)}</p>` : `<p>${order.dineIn ? `Valid for dine-in until ${GR.time(order.pickupEnd)}: ` : 'Pickup: '}<strong>${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</strong></p>`}
       <div class="my-order-bottom"><span class="my-order-price">${money(order.price)}</span>
         ${order.checkoutId ? `<a href="/order-confirmation?checkout=${order.checkoutId}">Details</a>` : ''}</div>
       ${cancel ? `<div class="my-order-actions">${cancel}</div>` : ''}

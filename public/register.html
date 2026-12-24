@@ -3,21 +3,22 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>GrabRush - Register</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+    <title>GrabRush - Sign up</title>
+    <link rel="stylesheet" href="/style.css">
 </head>
-<body>
+<body class="auth">
     <div class="container">
-        <h1>GrabRush</h1>
+        <a href="/" class="brand">GrabRush</a>
 
         <div id="message"></div>
 
-        <h2>Complete Your Registration</h2>
+        <h1>Finish signing up</h1>
 
         <!-- Tabs -->
         <div class="tabs">
-            <button type="button" class="tab-button active" id="customerTab" onclick="switchTab('customer')">Customer</button>
-            <button type="button" class="tab-button" id="vendorTab" onclick="switchTab('vendor')">Vendor</button>
+            <button type="button" class="tab-button active" id="customerTab">Customer</button>
+            <button type="button" class="tab-button" id="vendorTab">Vendor</button>
         </div>
 
         <!-- Customer Form -->
@@ -27,153 +28,81 @@
             <input type="hidden" name="userType" value="customer">
 
             <div class="form-group">
-                <label for="name">Name:</label>
+                <label for="name">Name</label>
                 <input type="text" id="name" name="name" required>
             </div>
 
             <div class="form-group">
-                <label for="password">Password:</label>
-                <input type="password" id="password" name="password" required>
-                <label style="font-size: 14px; font-weight: normal; margin-top: 5px; display: flex; align-items: center; gap: 5px;">
-                    <input type="checkbox" id="showPasswordRegister" style="width: auto; margin: 0;">
+                <label for="password">Password</label>
+                <input type="password" id="password" name="password" autocomplete="new-password" required>
+                <label class="check-row">
+                    <input type="checkbox" id="showPasswordRegister">
                     Show password
                 </label>
             </div>
 
             <div class="form-group">
-                <label for="street">Street Address:</label>
+                <label for="street">Street address</label>
                 <input type="text" id="street" name="street">
             </div>
 
             <div class="form-group">
-                <label for="city">City:</label>
+                <label for="city">City</label>
                 <input type="text" id="city" name="city">
             </div>
 
             <div class="form-group">
-                <label for="zip">ZIP Code:</label>
+                <label for="zip">ZIP code</label>
                 <input type="text" id="zip" name="zip">
             </div>
 
             <div class="form-group">
-                <label for="phone">Phone:</label>
+                <label for="phone">Phone</label>
                 <input type="tel" id="phone" name="phone">
             </div>
 
-            <button type="submit">Complete Registration</button>
+            <button type="submit">Create account</button>
         </form>
 
         <!-- Vendor Form -->
-        <form action="/register" method="POST" id="vendorForm" style="display: none;">
+        <form action="/register" method="POST" id="vendorForm" hidden>
             <input type="hidden" id="vendorToken" name="token">
             <input type="hidden" id="vendorEmail" name="email">
             <input type="hidden" name="userType" value="vendor">
 
             <div class="form-group">
-                <label for="businessName">Business Name:</label>
+                <label for="businessName">Business name</label>
                 <input type="text" id="businessName" name="businessName" required>
             </div>
 
             <div class="form-group">
-                <label for="vendorPassword">Password:</label>
-                <input type="password" id="vendorPassword" name="password" required>
-                <label style="font-size: 14px; font-weight: normal; margin-top: 5px; display: flex; align-items: center; gap: 5px;">
-                    <input type="checkbox" id="showVendorPassword" style="width: auto; margin: 0;">
+                <label for="vendorPassword">Password</label>
+                <input type="password" id="vendorPassword" name="password" autocomplete="new-password" required>
+                <label class="check-row">
+                    <input type="checkbox" id="showVendorPassword">
                     Show password
                 </label>
             </div>
 
             <div class="form-group">
-                <label for="location">Location:</label>
+                <label for="location">Pickup address</label>
                 <input type="text" id="location" name="location" required>
             </div>
 
             <div class="form-group">
-                <label for="businessContact">Business Contact No.:</label>
+                <label for="businessContact">Business phone</label>
                 <input type="tel" id="businessContact" name="businessContact" required>
             </div>
 
-            <button type="submit">Complete Registration</button>
+            <button type="submit">Create account</button>
         </form>
 
         <div class="login-link">
             <p>Already have an account?</p>
-            <a href="/">Login</a>
+            <a href="/login">Sign in</a>
         </div>
     </div>
 
-    <script>
-        // Get token and email from URL parameters
-        const urlParams = new URLSearchParams(window.location.search);
-        const token = urlParams.get('token');
-        const email = urlParams.get('email');
-
-        if (!token) {
-            window.location.href = '/verify-email';
-        }
-
-        // Set hidden fields for customer form
-        document.getElementById('token').value = token;
-        document.getElementById('vendorToken').value = token;
-        if (email) {
-            document.getElementById('email').value = email;
-            document.getElementById('vendorEmail').value = email;
-        }
-
-        // Show error messages
-        const error = urlParams.get('error');
-        const messageDiv = document.getElementById('message');
-
-        if (error) {
-            messageDiv.innerHTML = '<div class="error">' + error + '</div>';
-            // Clear URL parameters
-            window.history.replaceState({}, document.title, window.location.pathname);
-        }
-
-        // Tab switching function
-        function switchTab(type) {
-            const customerTab = document.getElementById('customerTab');
-            const vendorTab = document.getElementById('vendorTab');
-            const customerForm = document.getElementById('customerForm');
-            const vendorForm = document.getElementById('vendorForm');
-
-            if (type === 'customer') {
-                customerTab.classList.add('active');
-                vendorTab.classList.remove('active');
-                customerForm.style.display = 'block';
-                vendorForm.style.display = 'none';
-            } else {
-                vendorTab.classList.add('active');
-                customerTab.classList.remove('active');
-                vendorForm.style.display = 'block';
-                customerForm.style.display = 'none';
-            }
-        }
-
-        // Password visibility toggle - Customer
-        (function(){
-            const pwdInput = document.getElementById('password');
-            const checkbox = document.getElementById('showPasswordRegister');
-            if (pwdInput && checkbox) {
-                checkbox.addEventListener('change', function(){
-                    pwdInput.type = this.checked ? 'text' : 'password';
-                });
-            }
-        })();
-
-        // Password visibility toggle - Vendor
-        (function(){
-            const pwdInput = document.getElementById('vendorPassword');
-            const checkbox = document.getElementById('showVendorPassword');
-            if (pwdInput && checkbox) {
-                checkbox.addEventListener('change', function(){
-                    pwdInput.type = this.checked ? 'text' : 'password';
-                });
-            }
-        })();
-    </script>
+    <script src="/auth.js"></script>
 </body>
 </html>
-
-
-

@@ -3,57 +3,34 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
 <title>Edit Product - Vendor</title>
 <link rel="stylesheet" href="/style.css" />
-<style>
- body { margin:0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif; background:#f5f5f5; padding-bottom:70px; }
- .page { max-width:700px; margin:0 auto; padding:20px 20px 120px; }
- h1 { font-size:22px; margin:0 0 16px; }
- form { background:#fff; padding:18px 20px; border-radius:12px; box-shadow:0 2px 6px rgba(0,0,0,0.06); }
- label { display:block; font-size:12px; font-weight:600; margin:12px 0 6px; }
- input[type=text], input[type=number], input[type=file], textarea, select { width:100%; padding:10px 12px; border:1px solid #ccc; border-radius:8px; font-size:14px; font-family:inherit; box-sizing:border-box; }
- textarea { min-height:120px; resize:vertical; }
- .row { display:flex; gap:12px; }
- .row .col { flex:1; }
- .actions { margin-top:18px; display:flex; gap:12px; }
- button { background:#4CAF50; color:#fff; border:none; padding:12px 18px; font-size:14px; border-radius:8px; cursor:pointer; font-weight:600; }
- .cancel { background:#777; }
- .status { margin-top:10px; font-size:13px; }
- .hint { margin-top:6px; font-size:12px; color:#666; }
- .image-grid { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
- .image-panel { margin-top:12px; padding:12px; border:1px dashed #ccc; border-radius:12px; background:#fafafa; }
- .image-panel strong { display:block; margin-bottom:8px; font-size:13px; }
- .image-panel img { display:none; width:100%; max-height:220px; object-fit:cover; border-radius:10px; }
- .image-panel .empty { font-size:13px; color:#777; }
- .bottom-nav { position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: #fff; border-top: 1px solid #ddd; height: 56px; box-shadow: 0 -2px 6px rgba(0,0,0,0.06); z-index: 100; }
- .bottom-nav .nav-item { flex: 1; text-align: center; text-decoration: none; font-size: 12px; color: #555; display: flex; flex-direction: column; justify-content: center; align-items: center; font-weight: 500; }
- .bottom-nav .nav-item.active { color: #4CAF50; font-weight: 600; }
- @media (min-width: 900px) { .bottom-nav { max-width: 600px; margin: 0 auto; left: 50%; transform: translateX(-50%); border-radius: 12px 12px 0 0; } }
- @media (max-width: 640px) { .image-grid { grid-template-columns:1fr; } }
-</style>
+<link rel="stylesheet" href="/vendor.css" />
 </head>
 <body>
-  <div class="page">
-    <h1>Edit Product</h1>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Edit product</h1></div></header>
+    <main class="main-content narrow">
     <form id="editForm">
       <label for="name">Name</label>
       <input type="text" id="name" name="name" required />
       <label for="description">Description</label>
       <textarea id="description" name="description"></textarea>
-      <label for="image_url">New Image URL</label>
+      <label for="image_url">New photo URL</label>
       <input type="text" id="image_url" name="image_url" placeholder="https://..." />
-      <label for="image_file">Upload New Image</label>
+      <label for="image_file">Upload a new photo</label>
       <input type="file" id="image_file" name="image_file" accept="image/*" />
-      <div class="hint">Leave both fields empty to keep the current image. If both are provided, the uploaded file will be used.</div>
+      <div class="hint">Leave both empty to keep the current photo. If you give both, the uploaded file is used.</div>
       <div class="image-grid">
         <div class="image-panel">
-          <strong>Current Image</strong>
-          <div class="empty" id="currentImageEmpty">No current image.</div>
+          <strong>Current photo</strong>
+          <div class="empty" id="currentImageEmpty">No photo.</div>
           <img id="currentImagePreview" alt="Current product image" />
         </div>
         <div class="image-panel">
-          <strong>New Image Preview</strong>
-          <div class="empty" id="newImageEmpty">No new image selected.</div>
+          <strong>New photo</strong>
+          <div class="empty" id="newImageEmpty">Nothing chosen.</div>
           <img id="newImagePreview" alt="New product image preview" />
         </div>
       </div>
@@ -78,7 +55,7 @@
             <option value="">Select a category</option>
             <option value="premium-dine-in">Premium Dine-in</option>
             <option value="grocery">Grocery</option>
-            <option value="deals">Deals</option>
+            <option value="deals">Everyday deals</option>
           </select>
         </div>
       </div>
@@ -91,7 +68,7 @@
           </select>
         </div>
         <div class="col">
-          <label for="enable_today">Show as Dish of the day?</label>
+          <label for="enable_today">Show as dish of the day?</label>
           <select id="enable_today" name="enable_today">
             <option value="0">No</option>
             <option value="1">Yes</option>
@@ -108,19 +85,18 @@
           <input type="datetime-local" id="pickup_end_time" name="pickup_end_time" />
         </div>
       </div>
+      <div data-listing-preview></div>
       <div class="actions">
-        <button type="submit">Save Changes</button>
+        <button type="submit">Save changes</button>
         <button type="button" class="cancel" id="cancelBtn">Cancel</button>
       </div>
       <div class="status" id="status"></div>
     </form>
+    </main>
   </div>
-  <nav class="bottom-nav">
-    <a href="/vendor/dashboard" class="nav-item" data-nav="home"><span>Home</span></a>
-    <a href="/vendor/orders-page" class="nav-item" data-nav="orders"><span>Orders</span></a>
-    <a href="/vendor/products-page" class="nav-item active" data-nav="products"><span>Products</span></a>
-    <a href="/vendor/account" class="nav-item" data-nav="account"><span>Account</span></a>
-  </nav>
+<nav class="bottom-nav" data-nav="vendor-products"></nav>
+<script src="/common.js"></script>
+<script src="/product-form.js"></script>
 <script>
   function getParam(key){ const u=new URL(window.location.href); return u.searchParams.get(key); }
   async function fetchJSON(url,opt={}){ const headers = { ...(opt.headers || {}) }; if(!(opt.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type']='application/json'; const r= await fetch(url,{ ...opt, headers }); const data = await r.json(); if(!r.ok) throw new Error(data.error || ('HTTP '+r.status)); return data; }
@@ -147,9 +123,9 @@
 
   function updateNewPreview(){
     const file = imageFileInput.files && imageFileInput.files[0];
-    if(file){ setImage(newImagePreview, newImageEmpty, URL.createObjectURL(file), 'No new image selected.'); return; }
+    if(file){ setImage(newImagePreview, newImageEmpty, URL.createObjectURL(file), 'Nothing chosen.'); return; }
     const url = imageUrlInput.value.trim();
-    setImage(newImagePreview, newImageEmpty, url || '', 'No new image selected.');
+    setImage(newImagePreview, newImageEmpty, url || '', 'Nothing chosen.');
   }
 
   imageUrlInput.addEventListener('input', updateNewPreview);
@@ -157,17 +133,20 @@
 
   // A UTC time as the value a datetime-local field expects.
   function toLocalInput(value){ if(!value) return ''; const d=new Date(value); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
-  const field = id => document.getElementById(id);
+  const field = name => document.getElementById(name) || document.getElementById('editForm').elements[name];
 
-  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No current image.'); } catch(e){ document.getElementById('status').textContent=e.message; }
+  const extras = ProductForm.attach(document.getElementById('editForm'), () => newImagePreview.getAttribute('src') || currentImagePreview.getAttribute('src'));
+
+  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No photo.'); extras.fill(prod); } catch(e){ document.getElementById('status').textContent=e.message; }
   }
   async function save(e){
     e.preventDefault();
     const payload = new FormData();
-    ['name','description','category','price','is_premium','enable_today'].forEach(k => payload.append(k, field(k).value));
+    ['name','description','category','price','is_premium','enable_today','brand','size','grocery_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'].forEach(k => payload.append(k, field(k).value));
     payload.append('discount', field('discount').value || '0');
     payload.append('quantity', field('quantity').value || '0');
     ['pickup_start_time','pickup_end_time'].forEach(k => payload.append(k, field(k).value ? new Date(field(k).value).toISOString() : ''));
+    payload.append('time_zone', GR.timeZone());
     const imageUrl = imageUrlInput.value.trim();
     if(imageUrl) payload.append('image_url', imageUrl);
     const file = imageFileInput.files && imageFileInput.files[0];

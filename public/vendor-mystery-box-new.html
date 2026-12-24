@@ -3,41 +3,18 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Create Mystery Box - Grabrush</title>
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Create Mystery Box - GrabRush</title>
   <link rel="stylesheet" href="/style.css" />
-  <style>
-    .container { max-width: 1000px; margin:40px auto; background:#fff; padding:30px 34px; border-radius:12px; box-shadow:0 4px 14px rgba(0,0,0,0.08); }
-    h1 { margin-top:0; font-size:30px; }
-    .layout { display:grid; grid-template-columns: 2fr 1fr; gap:28px; }
-    .products-panel, .form-panel { display:flex; flex-direction:column; gap:16px; }
-    .product-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:16px; max-height:520px; overflow-y:auto; }
-    .product-card { background:#fafafa; border-radius:10px; padding:12px; display:flex; flex-direction:column; border:1px solid #e0e0e0; }
-    .product-card img { width:100%; height:120px; object-fit:cover; border-radius:6px; }
-    .product-name { font-weight:600; margin:8px 0 4px; }
-    .select-row { display:flex; align-items:center; justify-content:space-between; margin-top:8px; }
-    input[type=text], input[type=url], select, textarea, input[type=number], input[type=datetime-local] { width:100%; padding:10px 12px; border-radius:8px; border:1px solid #ccc; font-size:14px; }
-    label { font-weight:600; font-size:14px; display:flex; flex-direction:column; gap:6px; }
-    form { display:flex; flex-direction:column; gap:16px; }
-    .btn { background:#1976d2; color:#fff; border:none; padding:12px 22px; border-radius:8px; font-weight:600; cursor:pointer; }
-    .btn.primary { background:#4CAF50; }
-    .price-preview { background:#e8f5e9; border-radius:8px; padding:10px 12px; font-size:14px; }
-    @media (max-width: 760px) { .layout { grid-template-columns:1fr; } .container { margin:0; padding:20px 16px 100px; border-radius:0; } }
-    .actions { display:flex; gap:12px; margin-bottom:20px; }
-    .chosen-list { background:#fff; border:1px solid #ddd; border-radius:8px; padding:12px; max-height:240px; overflow-y:auto; }
-    .chosen-item { font-size:13px; display:flex; justify-content:space-between; border-bottom:1px solid #eee; padding:6px 0; }
-    .remove-btn { background:#d32f2f; color:#fff; border:none; padding:4px 8px; border-radius:4px; font-size:12px; cursor:pointer; }
-    .statusBox { font-size:14px; margin-top:8px; }
-  </style>
-</head>
+<link rel="stylesheet" href="/vendor.css" />
+  </head>
 <body>
-  <div class="container">
-    <h1>Create Mystery Box</h1>
-    <div class="actions">
-      <a href="/vendor/dashboard" class="btn" style="text-decoration:none;">Back to Dashboard</a>
-    </div>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Set up a mystery box</h1></div></header>
+    <main class="main-content">
     <div class="layout">
       <div class="products-panel">
-        <h2 style="margin:0;font-size:22px;">Select Products</h2>
+        <h2>What goes in it?</h2>
         <div class="product-grid" id="productGrid"></div>
       </div>
       <div class="form-panel">
@@ -76,17 +53,18 @@
             <input type="url" name="image_url" placeholder="https://..." />
           </label>
           <div>
-            <div style="font-weight:600; margin-bottom:6px;">Chosen Items</div>
+            <h3>In the box</h3>
             <div class="chosen-list" id="chosenList"></div>
           </div>
-          <button type="submit" class="btn primary">Create Mystery Box</button>
+          <button type="submit" class="btn primary">Publish mystery box</button>
           <div class="statusBox" id="statusBox"></div>
         </form>
       </div>
     </div>
+    </main>
   </div>
-
-  <script src="/common.js"></script>
+<nav class="bottom-nav" data-nav="vendor-products"></nav>
+<script src="/common.js"></script>
   <script>
     const { esc } = GR;
     const form = document.getElementById('boxForm');
@@ -94,10 +72,10 @@
     const chosen = [];
     function renderChosen(){
       const list = document.getElementById('chosenList'); list.innerHTML='';
-      if(chosen.length===0){ list.innerHTML='<div style="color:#777;font-size:13px;">No items selected yet.</div>'; return; }
+      if(chosen.length===0){ list.innerHTML='<p class="hint">Nothing yet. Add products from the list.</p>'; return; }
       chosen.forEach((c,i)=>{
         const div=document.createElement('div'); div.className='chosen-item';
-        div.innerHTML=`<span>${esc(c.name)} (x${c.quantity})</span><button class='remove-btn' data-index='${i}'>Remove</button>`;
+        div.innerHTML=`<span>${esc(c.name)} (x${c.quantity})</span><button type='button' class='remove-btn' data-index='${i}'>Remove</button>`;
         list.appendChild(div);
       });
     }
@@ -108,7 +86,7 @@
         if(!j.data.length) grid.innerHTML='<p>Add a product first, then put it in a box. <a href="/vendor/products/new">Add product</a></p>';
         j.data.forEach(p=>{
           const card=document.createElement('div'); card.className='product-card';
-          card.innerHTML=`<img src='${GR.image(p.image_url)}' alt=''/><div class='product-name'>${esc(p.name)}</div><div class='product-meta'>Qty: ${p.quantity} | $${Number(p.price).toFixed(2)}</div><div class='select-row'><label style='flex:1;'>Qty<select data-id='${p.id}' class='qtySelect'>${[1,2,3,4,5].map(n=>`<option value='${n}'>${n}</option>`).join('')}</select></label><button class='btn' data-id='${p.id}' data-name='${esc(p.name)}' data-price='${Number(p.price)}'>Add</button></div>`;
+          card.innerHTML=`${GR.picture({ ...p, image: p.image_url }, 'card-picture')}<div class='product-name'>${esc(p.name)}</div><div class='product-meta'>${p.quantity} left, ${GR.money(p.price)}</div><div class='select-row'><label>In each box<select data-id='${p.id}' class='qtySelect'>${[1,2,3,4,5].map(n=>`<option value='${n}'>${n}</option>`).join('')}</select></label><button class='btn' data-id='${p.id}' data-name='${esc(p.name)}' data-price='${Number(p.price)}'>Add</button></div>`;
           grid.appendChild(card);
         });
       }}catch(err){ console.error(err); }
@@ -133,13 +111,13 @@
     });
 
     document.getElementById('boxForm').addEventListener('submit', async (e)=>{
-      e.preventDefault(); const status=document.getElementById('statusBox'); status.textContent='Submitting...';
-      if(chosen.length===0){ status.style.color='red'; status.textContent='Select at least one product.'; return; }
+      e.preventDefault(); const status=document.getElementById('statusBox'); status.className='statusBox'; status.textContent='Publishing…';
+      if(chosen.length===0){ status.className='statusBox error'; status.textContent='Select at least one product.'; return; }
       const fd = new FormData(e.target); const payload={}; fd.forEach((v,k)=>payload[k]=v);
       payload.pickup_start_time = new Date(payload.pickup_start_time).toISOString();
       payload.pickup_end_time = new Date(payload.pickup_end_time).toISOString();
       payload.product_ids = chosen.map(c=>({ id:c.id, quantity:c.quantity }));
-      try{ const res = await fetch('/vendor/mystery-boxes', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)}); const j=await res.json(); if(j.success){ status.style.color='green'; status.innerHTML='Mystery box published. Customers can see it now. <a href="/vendor/products-page">See your products</a>'; chosen.length=0; renderChosen(); e.target.reset(); suggestedValue=''; showPreview(); } else { status.style.color='red'; status.textContent=j.error || 'Failed.'; console.error(j); }}catch(err){ status.style.color='red'; status.textContent='Request failed.'; console.error(err); }
+      try{ const res = await fetch('/vendor/mystery-boxes', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)}); const j=await res.json(); if(j.success){ status.className='statusBox success'; status.innerHTML='Mystery box published. Customers can see it now. <a href="/vendor/products-page">See your products</a>'; chosen.length=0; renderChosen(); e.target.reset(); suggestedValue=''; showPreview(); } else { status.className='statusBox error'; status.textContent=j.error || 'Failed.'; console.error(j); }}catch(err){ status.className='statusBox error'; status.textContent='Request failed.'; console.error(err); }
     });
 
     // Starts the original value at the total of what's inside. The vendor can change it.

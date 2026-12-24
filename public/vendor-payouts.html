@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+<title>Payouts - Vendor</title>
+<link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/vendor.css" />
+</head>
+<body>
+  <div class="app-container vendor-page">
+<header class="app-header"><div class="header-top"><h1 class="page-title">Payouts</h1></div></header>
+    <main class="main-content orders-page" id="page"><p class="listing-empty">Loading…</p></main>
+  </div>
+<nav class="bottom-nav" data-nav="vendor-account"></nav>
+<script src="/common.js"></script>
+<script>
+  const page = document.getElementById('page');
+  const { esc, money, request } = GR;
+  const states = { paid: 'Paid', pending: 'On its way', processing: 'On its way', failed: 'Delayed', held: 'On hold' };
+  const row = (label, amount) => `<div class="payout-row"><span>${label}</span><span>${amount < 0 ? '−' : ''}${money(Math.abs(amount))}</span></div>`;
+
+  async function show(id) {
+    try {
+      if (id) {
+        const { invoice } = await request(`/vendor/settlements/${encodeURIComponent(id)}`);
+        page.innerHTML = `<p class="no-print"><a href="/vendor/payouts">All payouts</a></p><section class="my-order"><h2>Invoice ${invoice.id}</h2>
+          <p>${esc(invoice.vendorName)}, ${esc(invoice.address)}</p><p>Orders finished by ${GR.shortDate(invoice.periodDate)}. ${states[invoice.status]}${invoice.payoutRef ? `, reference ${esc(invoice.payoutRef)}` : ''}</p>
+          ${invoice.lines.map(l => row(`#${l.orderId} ${esc(l.description)}${l.kind === 'refund' ? ' (refund)' : ''}`, l.amount)).join('')}
+          ${row(`Commission (${invoice.commissionPercent}%)`, -invoice.commission)}<strong>${row('Payout', invoice.payout)}</strong>
+          <p class="no-print"><button type="button" onclick="window.print()">Print or save as PDF</button></p></section>`;
+        return;
+      }
+      const { settlements } = await request('/vendor/settlements');
+      page.innerHTML = `<p>Each day's finished orders are paid out the next morning.</p>
+        ${settlements.length ? settlements.map(s => `<a class="my-order help-link" href="/vendor/payouts?id=${s.id}"><strong>${money(s.payout)}</strong><span>${GR.shortDate(s.periodDate)}, ${states[s.status]}</span></a>`).join('') : '<p class="listing-empty">Nothing yet. Your first payout comes the day after your first pickup.</p>'}`;
+    } catch (error) { page.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`; }
+  }
+  show(new URLSearchParams(window.location.search).get('id'));
+</script>
+</body>
+</html>

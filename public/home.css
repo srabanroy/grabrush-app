@@ -1,0 +1,107 @@
+/* The public pages: / and /for-restaurants. Loaded after style.css. */
+html { scroll-behavior: smooth; }
+body { overflow-x: clip; }
+.in { width: 100%; max-width: 1240px; margin-inline: auto; padding-inline: max(16px, 4vw); }
+.site-nav { position: sticky; top: 0; z-index: 20; background: var(--pine); }
+.site-nav .in { display: flex; align-items: center; gap: clamp(16px, 3vw, 32px); height: 60px; }
+.site-nav a, .site-foot a { padding: 10px 0; color: #fff; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.site-nav a:hover, .site-foot a:hover { text-decoration: underline; }
+.site-nav .site-brand, .site-brand { margin-right: auto; font: 800 27px var(--title-font); color: #fff; }
+.site-foot { background: var(--pine); color: #fff; }
+.site-foot .in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; padding-block: 32px; }
+.cta { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 14px; background: var(--gold); color: var(--pine); font-weight: 700; font-size: 17px; text-decoration: none; transition: transform .2s var(--pop); }
+.cta:active { transform: scale(.95); }
+@media (hover: hover) { .cta:hover { transform: translateY(-3px) scale(1.03); } }
+main h2 { font-size: clamp(32px, 4.6vw, 52px); }
+main > section > .in > p, .hero-text p { font-size: 18px; }
+
+/* Spiral gallery */
+.hero { position: relative; display: grid; place-items: center; height: calc(100svh - 60px); min-height: 600px; max-height: 940px; overflow: hidden; background: var(--pine); color: #fff; text-align: center; }
+.hero-text { position: relative; z-index: 2; display: grid; justify-items: center; gap: 18px; width: min(540px, 80vw); pointer-events: none; }
+.hero-text .cta { pointer-events: auto; }
+.hero-text p { max-width: 400px; }
+.hero h1 { font-size: clamp(42px, 6.2vw, 68px); line-height: 1.02; }
+.hero-dish { position: absolute; left: 50%; top: 50%; border-radius: 50%; will-change: transform; }
+.hero-dish img { display: block; width: 100%; transition: transform .35s var(--pop); }
+.hero-dish span { position: absolute; left: 50%; bottom: -6px; padding: 6px 12px; border-radius: 12px; background: #fff; color: var(--pine); font-weight: 700; font-size: 15px; line-height: 1.3; white-space: nowrap; opacity: 0; transform: translate(-50%, 8px) scale(.6); transition: .25s var(--pop); }
+.hero-dish.on { z-index: 3; }
+.hero-dish.on img { transform: scale(1.22) rotate(8deg); }
+.hero-dish.on span { opacity: 1; transform: translate(-50%, 8px); }
+
+/* The box that opens as you scroll */
+.open { position: relative; height: 320vh; background: var(--gold); }
+.open-view { position: sticky; top: 60px; height: calc(100svh - 60px); min-height: 560px; overflow: hidden; }
+.open-view .in { display: grid; gap: 10px; padding-top: clamp(18px, 4vh, 44px); }
+.open-view p { max-width: 34em; }
+.stage { position: absolute; left: 50%; top: 61%; width: 0; height: 0; }
+.stage > div { position: absolute; left: 0; top: 0; will-change: transform; }
+.stage img { display: block; width: 100%; }
+.stage .box-label { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); font-weight: 700; line-height: 1.2; white-space: nowrap; }
+.box-note { padding: 8px 14px; border-radius: 12px; background: #fff; font-size: 15px; font-weight: 700; white-space: nowrap; }
+
+.live { padding-block: clamp(56px, 8vw, 104px); }
+.live .deals-scroll { padding-inline: 16px; }
+.live .get-deal { display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: auto; border-radius: 12px; background: var(--b); color: var(--bt); font-weight: 700; text-decoration: none; }
+.live .price-section { padding-bottom: 12px; }
+.live .restaurant-name-below-image:hover { text-decoration: none; }
+
+/* Liquid transition */
+.liquid { position: relative; height: min(92svh, 860px); min-height: 560px; color: #fff; }
+.liquid canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.liquid .in { position: relative; display: grid; gap: 14px; padding-top: clamp(36px, 7vw, 90px); pointer-events: none; }
+.liquid h2 { max-width: 9em; }
+.liquid p { max-width: 22em; font-size: 18px; }
+
+/* Accordion */
+.ways { display: grid; gap: 28px; justify-items: start; padding-block: clamp(48px, 7vw, 96px); }
+.ways-panels { display: flex; gap: 10px; width: 100%; height: 440px; }
+.ways-panels button, .ways-panels button:hover:not(:disabled) { position: relative; flex: 1 1 0; min-width: 0; padding: 0; overflow: hidden; border-radius: 26px; background: var(--f); color: var(--t); text-align: left; transition: flex-grow .55s cubic-bezier(.2, .9, .25, 1); }
+.ways-panels button:active { transform: none; }
+.ways-panels [aria-expanded=true] { flex-grow: 4 !important; }
+.way-box { --f: var(--gold); --t: var(--pine); }
+.way-dine { --f: var(--leaf); --t: #fff; }
+.way-grocery { --f: var(--mint); --t: var(--pine); }
+.ways-panels img { position: absolute; left: 50%; top: 10px; width: 290px; max-width: none; transform: translateX(-50%) scale(.8); transition: transform .6s cubic-bezier(.2, .9, .25, 1); }
+.ways-panels [aria-expanded=true] img { transform: translateX(-50%) rotate(8deg); }
+.way-title { position: absolute; left: 24px; bottom: 24px; font: 800 28px/1 var(--title-font); white-space: nowrap; transform-origin: 0 100%; transform: translateX(26px) rotate(-90deg); transition: transform .45s; }
+.ways-panels [aria-expanded=true] .way-title { transform: translateY(-62px); }
+.way-text { position: absolute; left: 24px; bottom: 24px; width: min(430px, calc(100% - 48px)); height: 48px; font-weight: 600; line-height: 24px; opacity: 0; }
+.ways-panels [aria-expanded=true] .way-text { opacity: 1; transition: opacity .25s .25s; }
+@media (max-width: 640px) {
+  .ways-panels { flex-direction: column; height: 560px; }
+  .ways-panels img { left: auto; right: -40px; top: 50%; width: 210px; transform: translateY(-50%) scale(.75); }
+  .ways-panels [aria-expanded=true] img { right: 50%; top: 0; transform: translateX(50%) rotate(8deg); }
+  .way-title { bottom: auto; top: 50%; transform: translateY(-50%); }
+  .ways-panels [aria-expanded=true] .way-title { top: 100%; transform: translateY(-136px); }
+  .way-text { height: 72px; }
+}
+
+/* For restaurants */
+.sell { background: var(--pine); color: #fff; padding-block: clamp(36px, 7vw, 96px); }
+.sell .in { display: grid; gap: 40px clamp(32px, 6vw, 90px); align-items: center; }
+@media (min-width: 900px) { .sell .in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.sell-text { display: grid; gap: 20px; justify-items: start; }
+.sell h1 { font-size: clamp(40px, 5.4vw, 64px); }
+.sell p { max-width: 32em; font-size: 18px; }
+.shelf { --x: 50%; position: relative; aspect-ratio: 1; width: 100%; max-width: 540px; justify-self: center; overflow: hidden; border-radius: 28px; color: var(--pine); }
+.shelf-side { position: absolute; inset: 0; padding: 20px; }
+.unsold { background: #cfd6d1; }
+.unsold .shelf-items { filter: grayscale(.85) brightness(.92); }
+.sold { background: var(--gold); clip-path: inset(0 0 0 var(--x)); text-align: right; }
+.shelf strong { font: 800 clamp(16px, 2.2vw, 21px)/1.15 var(--title-font); display: inline-block; max-width: 45%; }
+.shelf-items { position: absolute; inset: 74px 20px 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; place-items: center; }
+.shelf-items img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.shelf-bar { position: absolute; top: 0; bottom: 0; left: var(--x); width: 4px; margin-left: -2px; background: #fff; pointer-events: none; }
+.shelf-bar::after { content: ""; position: absolute; top: 50%; left: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 52 52' fill='none' stroke='%23123a22' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 18l-8 8 8 8M31 18l8 8-8 8'/%3E%3C/svg%3E"); }
+.shelf input { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.shelf:focus-within { outline: 3px solid var(--gold); outline-offset: 5px; }
+.steps { padding-block: clamp(48px, 7vw, 96px); }
+.steps dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 28px 48px; margin-top: 28px; }
+.steps dt { font: 800 24px var(--title-font); }
+.steps dd { margin-top: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .open { height: auto; }
+  .open-view { position: relative; top: 0; }
+}

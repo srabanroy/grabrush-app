@@ -4,6 +4,7 @@ const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 const logger = require('./logger');
 const { executeQuery } = require('../database');
+const { recordSignup } = require('./referrals');
 const { createTransporter, buildVerificationLink } = require('./email');
 
 const router = express.Router();
@@ -27,7 +28,8 @@ router.post('/send-verification', async (req, res) => {
     await executeQuery('INSERT INTO users (email, verification_token, is_verified) VALUES (?, ?, FALSE) ON DUPLICATE KEY UPDATE verification_token = ?', [email, token, token]);
     await executeQuery('INSERT INTO vendors (email, verification_token, is_verified) VALUES (?, ?, FALSE) ON DUPLICATE KEY UPDATE verification_token = ?', [email, token, token]);
 
-  const verificationLink = buildVerificationLink(token, email);
+    if (req.session.referralCode) await executeQuery('UPDATE users SET referred_by_code = ? WHERE email = ?', [req.session.referralCode, email]);
+    const verificationLink = buildVerificationLink(token, email);
 
     const mailOptions = {
       from: process.env.EMAIL_USER || 'your-email@gmail.com',
@@ -115,13 +117,13 @@ router.post('/reset-password', async (req, res) => {
     const userToken = await executeQuery('SELECT id FROM users WHERE reset_token = ? AND reset_expires > ?', [token, now]);
     if (userToken.success && userToken.data.length > 0) {
       await executeQuery('UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL WHERE id = ?', [hashedPassword, userToken.data[0].id]);
-      return res.redirect('/?success=' + encodeURIComponent('Password updated. Please login.'));
+      return res.redirect('/login?success=' + encodeURIComponent('Password updated. Please sign in.'));
     }
 
     const vendorToken = await executeQuery('SELECT id FROM vendors WHERE reset_token = ? AND reset_expires > ?', [token, now]);
     if (vendorToken.success && vendorToken.data.length > 0) {
       await executeQuery('UPDATE vendors SET password = ?, reset_token = NULL, reset_expires = NULL WHERE id = ?', [hashedPassword, vendorToken.data[0].id]);
-      return res.redirect('/?success=' + encodeURIComponent('Password updated. Please login.'));
+      return res.redirect('/login?success=' + encodeURIComponent('Password updated. Please sign in.'));
     }
 
     return res.redirect(`/reset-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent('Invalid or expired token')}`);
@@ -154,7 +156,7 @@ router.post('/register', async (req, res) => {
       }
 
       const vendorResult = await executeQuery(`UPDATE vendors SET business_name = ?, password = ?, location = ?, business_contact = ?, is_verified = TRUE, verification_token = NULL WHERE email = ? AND verification_token = ?`, [businessName, hashedPassword, location, businessContact, email, token]);
-      if (vendorResult.success) return res.redirect('/?success=Registration successful! Please login.');
+      if (vendorResult.success) return res.redirect('/login?success=' + encodeURIComponent('You are all set. Please sign in.'));
       return res.redirect('/register?error=' + encodeURIComponent('Vendor registration failed'));
     }
 
@@ -164,7 +166,8 @@ router.post('/register', async (req, res) => {
     if (!tokenResult.success || tokenResult.data.length === 0) return res.status(400).send('Invalid or expired verification token');
 
     const userUpdate = await executeQuery(`UPDATE users SET name = ?, password = ?, street = ?, city = ?, zip = ?, phone = ?, is_verified = TRUE, verification_token = NULL WHERE email = ? AND verification_token = ?`, [name, hashedPassword, street || null, city || null, zip || null, phone || null, email, token]);
-    if (userUpdate.success) return res.redirect('/?success=Registration successful! Please login.');
+    if (userUpdate.success && userUpdate.data.affectedRows) await recordSignup(tokenResult.data[0].id).catch(error => logger.error('Recording the referral failed', error));
+    if (userUpdate.success) return res.redirect('/login?success=' + encodeURIComponent('You are all set. Please sign in.'));
     return res.redirect('/register?error=' + encodeURIComponent('Registration failed'));
   } catch (error) {
     logger.error('Registration error', error);
@@ -186,11 +189,13 @@ router.post('/login', async (req, res) => {
       const vendorResult = await executeQuery('SELECT * FROM vendors WHERE email = ? AND (is_verified = TRUE OR is_verified IS NULL)', [email]);
       if (vendorResult.success && vendorResult.data.length > 0) { user = vendorResult.data[0]; userType = 'vendor'; }
     }
-    if (!user) return res.redirect('/?error=' + encodeURIComponent('Invalid email or password'));
-    if (!user.password) return res.redirect('/?error=' + encodeURIComponent('Please complete your registration first'));
+    if (!user) return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+    if (!user.password) return res.redirect('/login?error=' + encodeURIComponent('Please complete your registration first'));
 
     const isValidPassword = await bcrypt.compare(password, user.password);
-    if (!isValidPassword) return res.redirect('/?error=' + encodeURIComponent('Invalid email or password'));
+    if (!isValidPassword) return res.redirect('/login?error=' + encodeURIComponent('Invalid email or password'));
+
+    if (user.suspended_at) return res.redirect('/login?error=' + encodeURIComponent('This account is suspended. Email us if you think this is a mistake.'));
 
     req.session.userId = user.id; req.session.userEmail = user.email; req.session.userType = userType;
     req.session.userName = userType === 'vendor' ? user.business_name : user.name;
@@ -199,7 +204,7 @@ router.post('/login', async (req, res) => {
     res.redirect('/welcome');
   } catch (error) {
     logger.error('Login error', error);
-    res.redirect('/?error=' + encodeURIComponent('Login failed'));
+    res.redirect('/login?error=' + encodeURIComponent('Login failed'));
   }
 });
 
