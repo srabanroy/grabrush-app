@@ -1,10 +1,10 @@
 // Daily payouts to vendors: work out what each is owed, pay it, retry, and keep a log.
 const { pool } = require('../database');
 const logger = require('./logger');
-const config = require('./config');
 const { getProvider } = require('./payments');
 const { notify } = require('./notifications');
 const { sendInvoice } = require('./email');
+const { getSetting } = require('./settings');
 const { AdminError, audit } = require('./staff');
 const { today, addDays, zonedTime, dateOnly, DEFAULT_TIME_ZONE } = require('./dates');
 
@@ -26,6 +26,7 @@ async function createSettlements(periodDate) {
     WHERE i.transaction_id IS NULL AND t.vendor_id IS NOT NULL AND t.kind IN ('charge','refund')
       AND o.pickup_end_time < ? AND o.refund_status NOT IN ('pending','failed')`;
   const [vendors] = await pool.execute(`SELECT DISTINCT t.vendor_id ${unsettled}`, [cutoff]);
+  const standard = await getSetting('commission');
   const created = [];
   for (const { vendor_id: vendorId } of vendors) {
     const db = await pool.getConnection();
@@ -41,7 +42,7 @@ async function createSettlements(periodDate) {
       const net = sales - refunds;
       // A negative total waits and is taken off the next day's sales.
       if (rows.length && net >= 0) {
-        const percent = vendor.commission_percent === null ? config.commissionPercent : Number(vendor.commission_percent);
+        const percent = vendor.commission_percent === null ? standard.percent : Number(vendor.commission_percent);
         const commission = Math.round(net * percent / 100);
         const payout = net - commission;
         const held = payout > 0 && vendor.suspended_at;

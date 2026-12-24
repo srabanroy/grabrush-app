@@ -226,13 +226,18 @@
 
   async function payouts(params) {
     const { settlements, commissionPercent } = await call(`/settlements${query(params)}`);
-    main.innerHTML = head('Vendor payouts', '<button class="btn" data-run>Run now</button>')
-      + `<p class="muted" style="margin-bottom:16px">Each day's finished orders are paid out after 2 AM. Standard commission: ${commissionPercent}%.</p>`
+    main.innerHTML = head('Vendor payouts', '<button class="btn" data-commission>Change commission</button><button class="btn" data-run>Run now</button>')
+      + `<p class="muted" style="margin-bottom:16px">Each day's finished orders are paid out after 2 AM. Standard commission: ${commissionPercent}%. A vendor's own rate, set on their record, comes first.</p>`
       + filters('payouts', `<label>Status<select name="status">${options([['', 'All'], ...['pending', 'processing', 'paid', 'failed', 'held'].map(s => [s, s[0].toUpperCase() + s.slice(1)])], params.status)}</select></label>`)
       + table(['Day', 'Vendor', '#Sales', '#Refunds', '#Commission', '#Payout', 'Status'], settlements.map(s => [
         td(`<a href="#payouts/${s.id}">${GR.shortDate(s.periodDate)}</a>`), td(esc(s.vendorName)), td(money(s.sales), 'num'), td(money(s.refunds), 'num'), td(money(s.commission), 'num'), td(money(s.payout), 'num'),
         td(pill(s.status) + (s.error ? `<br><span class="muted">${esc(s.error)}</span>` : ''))
       ]), 'No payouts yet.');
+    on('[data-commission]', () => ask({
+      title: 'Standard commission', text: 'GrabRush keeps this share of vendor sales. It applies to every payout created from now on, except for vendors with their own rate.',
+      fields: [{ name: 'percent', label: 'Commission (%)', type: 'number', value: commissionPercent, attributes: 'min="0" max="100" step="0.01"' }],
+      run: async v => { const { percent } = await call('/commission', 'PUT', v); toast(`Commission is now ${percent}%`); render(); }
+    }));
     on('[data-run]', () => ask({
       title: 'Run payouts now?', text: 'This settles finished orders up to yesterday and sends the payouts that are due.', button: 'Run payouts',
       run: async () => { const { created } = await call('/settlements/run', 'POST', {}); toast(`${plural(created, 'new payout')} created`); render(); }

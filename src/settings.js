@@ -1,9 +1,11 @@
 // Settings admins can change without a new release.
 const { pool } = require('../database');
+const config = require('./config');
 
 const DEFAULTS = {
-  // Off until an admin turns it on, because rewards cost GrabRush money.
-  referrals: { enabled: false, referrerReward: 5, friendReward: 5, maxRewards: 10, creditDays: 60 }
+  // GrabRush's share of a vendor's sales, unless that vendor has a rate of its own.
+  commission: { percent: config.commissionPercent },
+  referrals: { enabled: true, referrerReward: 5, friendReward: 5, maxRewards: 10, creditDays: 60 }
 };
 
 async function getSetting(name) {

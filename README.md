@@ -434,11 +434,11 @@ before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to
 - Payouts: from 2 AM (`DEFAULT_TIME_ZONE`) each vendor's finished orders become one invoice and one Stripe transfer. A failed
   transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
 - Deleting an account erases the person's details and keeps the orders and payments.
-- Referrals are off until an admin turns them on. Credit lowers what the customer pays, never what the vendor earns.
+- Referrals start on, at $5 for each person and up to 10 friends. Admins change the rules or turn them off under Referrals and codes. Credit lowers what the customer pays, never what the vendor earns.
 
 | Setting | What it does |
 | --- | --- |
-| `COMMISSION_PERCENT` | GrabRush's share of vendor sales. Default `0`. An admin can set a different rate per vendor. |
+| `COMMISSION_PERCENT` | GrabRush's share of vendor sales. Default `0`. Only a starting value: once an admin changes the commission under Payouts, that wins. Admins can also set a rate per vendor. |
 | `INBOUND_EMAIL_SECRET` | Turns on `POST /inbound/email`, for a mail service to deliver support email as JSON (`from`, `subject`, `text`, `messageId`) with the secret in `X-Inbound-Secret`. |
 
 ## Try it on your computer

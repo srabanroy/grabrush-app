@@ -154,6 +154,24 @@ test('daily settlement pays each vendor once, after refunds and commission', asy
   assert.equal((await (await h.login(other.email))('GET', `/vendor/settlements/${row.id}`)).status, 404);
 });
 
+test('admins set the standard commission, and a vendor\'s own rate comes first', async () => {
+  assert.equal((await asSupport('PUT', '/commission', { percent: 5 })).status, 403);
+  for (const percent of ['', -1, 101]) assert.equal((await asAdmin('PUT', '/commission', { percent })).status, 400);
+  assert.equal((await asAdmin('PUT', '/commission', { percent: '12.5' })).status, 200);
+  await pickedUp((await buy(customer.id, { price: 20 })).id);
+  const [first] = await settlements.createSettlements(yesterday());
+  assert.equal((await settlements.getSettlement(first)).commission, 2.5);
+
+  await asAdmin('PUT', '/commission', { percent: 20 });
+  assert.equal((await settlements.getSettlement(first)).commission, 2.5, 'earlier payouts keep their rate');
+  await h.pool.query("UPDATE settlements SET period_date = period_date - INTERVAL 1 DAY");
+  await h.pool.query('UPDATE vendors SET commission_percent = 0');
+  await pickedUp((await buy(customer.id, { price: 20 })).id);
+  const [second] = await settlements.createSettlements(yesterday());
+  assert.equal((await settlements.getSettlement(second)).payout, 20);
+  assert.ok((await asAdmin('GET', '/audit')).data.entries.some(e => e.action === 'commission.change'));
+});
+
 test('a failed payout is retried, then waits for a person', async () => {
   let calls = 0;
   const provider = payments.createTestProvider();
@@ -235,7 +253,10 @@ test('credit held by an unpaid Stripe checkout comes back', async () => {
 
 test('referrals reward both people, once, up to the cap', async () => {
   await signIn();
-  assert.equal((await asCustomer('GET', '/api/rewards')).data.enabled, false);
+  const { enabled, rules } = (await asCustomer('GET', '/api/rewards')).data;
+  assert.deepEqual([enabled, rules.referrerReward, rules.friendReward, rules.maxRewards], [true, 5, 5, 10]);
+  assert.equal((await asAdmin('PUT', '/rewards/rules', { ...rules, enabled: false })).status, 200);
+  assert.equal((await asCustomer('GET', '/api/rewards')).data.link, null);
   await saveSetting('referrals', { enabled: true, referrerReward: 5, friendReward: 3, maxRewards: 1, creditDays: 30 });
   const { link } = (await asCustomer('GET', '/api/rewards')).data;
   const code = link.split('/').pop();

@@ -4,7 +4,6 @@ const express = require('express');
 const path = require('path');
 const { pool } = require('../database');
 const logger = require('./logger');
-const config = require('./config');
 const staffing = require('./staff');
 const support = require('./support');
 const settlements = require('./settlements');
@@ -241,7 +240,7 @@ router.get('/api/contacts/:type/:id', api('accounts.view', async (req, staff) =>
       : { location: row.location, businessType: row.business_type })
   };
   if (kind.type === 'vendor' && can(staff, 'settlements')) {
-    Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: config.commissionPercent, payoutAccount: row.payout_account });
+    Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: (await getSetting('commission')).percent, payoutAccount: row.payout_account });
   }
   return { contact, timeline: await timeline(kind.type, id, row.email) };
 }));
@@ -394,8 +393,15 @@ router.get('/api/ledger.csv', csv('ledger', 'ledger', async req => {
 
 router.get('/api/settlements', api('settlements', async req => ({
   settlements: await settlements.listSettlements({ status: req.query.status ? oneOf(req.query.status, ['pending', 'processing', 'paid', 'failed', 'held'], 'status') : undefined }),
-  commissionPercent: config.commissionPercent
+  commissionPercent: (await getSetting('commission')).percent
 })));
+router.put('/api/commission', api('settlements', async (req, staff) => {
+  const percent = Math.round(number(req.body.percent, 'Commission', 0, 100) * 100) / 100;
+  const before = (await getSetting('commission')).percent;
+  await saveSetting('commission', { percent });
+  await audit(staff, 'commission.change', null, null, { from: before, to: percent });
+  return { percent };
+}));
 router.get('/api/settlements/:id', api('settlements', async req => ({ settlement: await settlements.getSettlement(idFrom(req)) })));
 router.post('/api/settlements/run', api('settlements', async (req, staff) => {
   const created = await settlements.createSettlements(addDays(today(), -1));
