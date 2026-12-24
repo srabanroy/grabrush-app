@@ -1,5 +1,4 @@
 // The back office. Every endpoint names the permission it needs.
-const crypto = require('crypto');
 const express = require('express');
 const path = require('path');
 const { pool } = require('../database');
@@ -8,6 +7,8 @@ const staffing = require('./staff');
 const support = require('./support');
 const settlements = require('./settlements');
 const credits = require('./credits');
+const { newToken } = require('./tokens');
+const { notify } = require('./notifications');
 const { getSetting, saveSetting } = require('./settings');
 const { sendStaffInvite, sendAccountInvite } = require('./email');
 const { DEFAULT_TIME_ZONE, today, addDays, zonedTime, isCalendarDate, dateOnly } = require('./dates');
@@ -124,6 +125,7 @@ router.get('/api/overview', api('dashboard', async (req, staff) => {
     ordersToday: (await one("SELECT COUNT(*) AS n FROM orders o JOIN checkouts c ON c.id = o.checkout_id WHERE c.paid_at >= ?", [start])).n,
     customers: (await one('SELECT COUNT(*) AS n FROM users WHERE is_verified = TRUE AND suspended_at IS NULL')).n,
     vendors: (await one('SELECT COUNT(*) AS n FROM vendors WHERE is_verified = TRUE AND suspended_at IS NULL')).n,
+    storesWaiting: (await one('SELECT COUNT(*) AS n FROM vendors WHERE is_verified = TRUE AND approved_at IS NULL AND suspended_at IS NULL')).n,
     inbox: await support.stats(30)
   };
   if (can(staff, 'ledger')) {
@@ -187,13 +189,13 @@ async function listContacts(query, limit = 200) {
     if (search) { where.push(`(c.${kind.name} LIKE ? OR c.email LIKE ? OR c.${kind.phone} LIKE ?)`); params.push(...Array(3).fill(`%${search}%`)); }
     if (tag) { where.push('EXISTS (SELECT 1 FROM contact_tags t WHERE t.contact_type = ? AND t.contact_id = c.id AND t.tag = ?)'); params.push(type, tag); }
     const [rows] = await pool.execute(
-      `SELECT c.id, c.${kind.name} AS name, c.email, c.${kind.phone} AS phone, ${kind.address} AS address, c.suspended_at, c.created_at,
+      `SELECT c.id, c.${kind.name} AS name, c.email, c.${kind.phone} AS phone, ${kind.address} AS address, c.suspended_at, ${type === 'vendor' ? 'c.approved_at IS NULL' : 'FALSE'} AS waiting, c.created_at,
          (SELECT GROUP_CONCAT(t.tag ORDER BY t.tag SEPARATOR '||') FROM contact_tags t WHERE t.contact_type = ? AND t.contact_id = c.id) AS tags,
          (SELECT COUNT(*) FROM orders o WHERE o.${orderColumn} = c.id AND o.status IN ('in_progress','ready','completed','unfulfilled')) AS orders,
          (SELECT COALESCE(SUM(o.price - COALESCE(o.refund_amount, 0) - o.refund_credit), 0) FROM orders o WHERE o.${orderColumn} = c.id AND o.status IN ('in_progress','ready','completed','unfulfilled')) AS total
        FROM ${kind.table} c WHERE ${where.join(' AND ')} ORDER BY c.id DESC LIMIT ${Number(limit)}`, params);
     contacts.push(...rows.map(r => ({
-      type, id: r.id, name: r.name, email: r.email, phone: r.phone, address: r.address, suspended: !!r.suspended_at,
+      type, id: r.id, name: r.name, email: r.email, phone: r.phone, address: r.address, suspended: !!r.suspended_at, waiting: !!r.waiting,
       tags: r.tags ? r.tags.split('||') : [], orders: r.orders, total: Number(r.total), createdAt: r.created_at
     })));
   }
@@ -237,7 +239,7 @@ router.get('/api/contacts/:type/:id', api('accounts.view', async (req, staff) =>
     type: kind.type, id, name: row[kind.name], email: row.email, phone: row[kind.phone], suspended: !!row.suspended_at, createdAt: row.created_at, tags: tags.map(t => t.tag),
     ...(kind.type === 'customer'
       ? { street: row.street, city: row.city, zip: row.zip, credit: await credits.balance(pool, id) / 100 }
-      : { location: row.location, businessType: row.business_type })
+      : { location: row.location, businessType: row.business_type, approved: !!row.approved_at })
   };
   if (kind.type === 'vendor' && can(staff, 'settlements')) {
     Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: (await getSetting('commission')).percent, payoutAccount: row.payout_account });
@@ -274,8 +276,8 @@ router.post('/api/contacts/:type', api('accounts.manage', async (req, staff) => 
   const kind = kindFrom(req.params.type);
   const fields = contactFields(kind.type, req.body);
   await emailInUse(fields.email, kind.type);
-  const token = crypto.randomBytes(32).toString('hex');
-  const values = { ...fields, is_verified: 1, verification_token: null, reset_token: token, reset_expires: new Date(Date.now() + 3 * DAY) };
+  const { token, hash } = newToken();
+  const values = { ...fields, is_verified: 1, verification_token: null, reset_token: hash, reset_expires: new Date(Date.now() + 3 * DAY), ...(kind.type === 'vendor' ? { approved_at: new Date() } : {}) };
   const names = Object.keys(values);
   // Someone who started signing up and never finished already has an unverified row.
   await pool.execute(`INSERT INTO ${kind.table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})
@@ -305,6 +307,15 @@ router.put('/api/contacts/:type/:id/suspended', api('accounts.manage', async (re
   const [result] = await pool.execute(`UPDATE ${kind.table} SET suspended_at = ? WHERE id = ? AND email NOT LIKE 'deleted-%@deleted.invalid'`, [req.body.suspended ? new Date() : null, id]);
   if (!result.affectedRows) throw new AdminError(404, 'Account not found');
   await audit(staff, req.body.suspended ? 'account.suspend' : 'account.restore', kind.type, id, { reason: text(req.body.reason, 'Reason', 300, { optional: true }) });
+  return {};
+}));
+
+router.post('/api/contacts/vendor/:id/approve', api('accounts.manage', async (req, staff) => {
+  const id = idFrom(req);
+  const [result] = await pool.execute('UPDATE vendors SET approved_at = ? WHERE id = ? AND approved_at IS NULL AND is_verified = TRUE', [new Date(), id]);
+  if (!result.affectedRows) throw new AdminError(409, 'This store is already approved or hasn\'t finished signing up');
+  await audit(staff, 'account.approve', 'vendor', id);
+  await notify('vendor', id, { title: 'Your store is approved', body: 'Customers can now see and buy your items.', link: '/vendor/products-page' });
   return {};
 }));
 

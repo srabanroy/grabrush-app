@@ -407,6 +407,8 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 | `STRIPE_WEBHOOK_SECRET` | Lets Stripe confirm payments at `/stripe/webhook`. Optional: the app also checks with Stripe when the customer returns and once a minute after a payment expires. |
 | `PLATFORM_FEE`, `DELIVERY_FEE` | Fees in dollars. Default `1` and `0`, because orders are pickup only. |
 | `PUBLIC_URL` | Site address used in emails and payment links. |
+| `SESSION_SECRET` | Signs the sign-in cookie. Required in production, at least 32 characters: `openssl rand -hex 32`. Without it, a local restart signs everyone out. |
+| `TRUST_PROXY` | How many hosting proxies are in front of the app. Default `1` in production and `0` elsewhere. Use `0` only if visitors reach the app directly. |
 | `EMAIL_TRANSPORT=log` | Writes emails to the log and sends nothing. Use it for local work. |
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
@@ -437,8 +439,9 @@ before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to
   create triggers, the app logs a warning when it starts.
 - Payouts: from 2 AM (`DEFAULT_TIME_ZONE`) each vendor's finished orders become one invoice and one Stripe transfer. A failed
   transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
+- A store that signs up itself stays hidden, and isn't paid, until an admin presses Approve store on its record. Stores an admin adds are approved already.
 - Deleting an account erases the person's details and keeps the orders and payments.
-- Referrals start on, at $5 for each person and up to 10 friends. Admins change the rules or turn them off under Referrals and codes. Credit lowers what the customer pays, never what the vendor earns.
+- Referrals start on, at $5 for each person and up to 10 friends, counting both the friends' starting credit and the rewards. Admins change the rules or turn them off under Referrals and codes. Credit lowers what the customer pays, never what the vendor earns.
 
 | Setting | What it does |
 | --- | --- |

@@ -39,7 +39,7 @@ async function resetData() {
   // These two refuse DELETE, so only emptying the whole table works.
   for (const table of ['transactions', 'audit_log']) await pool.query(`TRUNCATE ${table}`);
   for (const table of ['settlement_events', 'settlement_items', 'settlements', 'promo_claims', 'promo_offers', 'referrals', 'credits', 'support_threads', 'email_log',
-    'contact_notes', 'contact_tags', 'app_settings', 'staff', 'notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
+    'contact_notes', 'contact_tags', 'sessions', 'app_settings', 'staff', 'notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
     await pool.query(`DELETE FROM ${table}`);
   }
 }
@@ -57,8 +57,8 @@ async function createCustomer() {
 async function createVendor(name = 'Corner Bakery') {
   const email = `vendor${++counter}@test.local`;
   const [result] = await pool.execute(
-    `INSERT INTO vendors (business_name, email, password, location, business_contact, closing_time, is_verified)
-     VALUES (?, ?, ?, '12 Main St, Austin, TX', '512-555-0100', '22:00', TRUE)`, [name, email, passwordHash]);
+    `INSERT INTO vendors (business_name, email, password, location, business_contact, closing_time, is_verified, approved_at)
+     VALUES (?, ?, ?, '12 Main St, Austin, TX', '512-555-0100', '22:00', TRUE, UTC_TIMESTAMP())`, [name, email, passwordHash]);
   return { id: result.insertId, email };
 }
 

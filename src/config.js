@@ -1,4 +1,6 @@
 // Business rules and environment-driven settings in one place.
+const crypto = require('crypto');
+
 function cents(value, fallback) {
   const n = Number(value);
   return value !== undefined && value !== '' && Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : fallback;
@@ -11,8 +13,27 @@ function baseUrl() {
     : `http://localhost:${process.env.PORT || 9000}`;
 }
 
+// Signs the sign-in cookie. Without a set value, a local run makes one up and a restart signs everyone out.
+function sessionSecret() {
+  const secret = process.env.SESSION_SECRET;
+  if (secret && secret.length >= 32) return secret;
+  if (secret) throw new Error('SESSION_SECRET must be at least 32 characters');
+  if (process.env.NODE_ENV === 'production') throw new Error('SESSION_SECRET is required in production');
+  return crypto.randomBytes(32).toString('hex');
+}
+
+// How many proxies stand in front of the app. Hosts such as Railway and Render have one.
+function trustProxy() {
+  const value = process.env.TRUST_PROXY;
+  if (!value) return process.env.NODE_ENV === 'production' ? 1 : 0;
+  if (!/^\d$/.test(value)) throw new Error('TRUST_PROXY must be the number of proxies, such as 1');
+  return Number(value);
+}
+
 module.exports = {
   baseUrl,
+  sessionSecret,
+  trustProxy,
   // Orders are pickup only, so there is no delivery fee unless one is configured.
   deliveryFeeCents: cents(process.env.DELIVERY_FEE, 0),
   platformFeeCents: cents(process.env.PLATFORM_FEE, 100),

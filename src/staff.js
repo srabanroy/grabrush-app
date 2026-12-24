@@ -2,6 +2,7 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { pool } = require('../database');
+const { hashToken, newToken } = require('./tokens');
 
 const PERMISSIONS = {
   support: ['dashboard', 'accounts.view', 'crm', 'inbox'],
@@ -44,19 +45,17 @@ function checkPassword(password) {
 }
 
 async function createStaff({ name, email, role }) {
-  const token = crypto.randomBytes(32).toString('hex');
+  const { token, hash } = newToken();
   try {
     const [result] = await pool.execute(
       'INSERT INTO staff (name, email, role, invite_token, invite_expires, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-      [name, email.toLowerCase(), role, hashToken(token), new Date(Date.now() + 3 * 24 * 3600000), new Date()]);
+      [name, email.toLowerCase(), role, hash, new Date(Date.now() + 3 * 24 * 3600000), new Date()]);
     return { id: result.insertId, token };
   } catch (error) {
     if (error.code === 'ER_DUP_ENTRY') throw new AdminError(409, 'That email already has a staff account');
     throw error;
   }
 }
-
-const hashToken = token => crypto.createHash('sha256').update(String(token)).digest('hex');
 
 async function acceptInvite(token, password) {
   checkPassword(password);

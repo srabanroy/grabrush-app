@@ -54,6 +54,7 @@ async function initDatabase() {
   await ensureModifyNullable('users','password','VARCHAR(255)');
   await ensureColumn('users','is_verified','is_verified BOOLEAN DEFAULT FALSE');
   await ensureColumn('users','verification_token','verification_token VARCHAR(255)');
+  await ensureColumn('users','verification_expires','verification_expires DATETIME NULL');
   await ensureColumn('users','favorites','favorites TEXT NULL');
   await ensureColumn('users','cart','cart TEXT NULL');
   await ensureColumn('users','avatar_url','avatar_url VARCHAR(500) NULL');
@@ -80,6 +81,7 @@ async function initDatabase() {
   await ensureModifyNullable('vendors','business_contact','VARCHAR(20)');
   await ensureColumn('vendors','is_verified','is_verified BOOLEAN DEFAULT FALSE');
   await ensureColumn('vendors','verification_token','verification_token VARCHAR(255)');
+  await ensureColumn('vendors','verification_expires','verification_expires DATETIME NULL');
   await ensureColumn('vendors','reset_token','reset_token VARCHAR(255) NULL');
   await ensureColumn('vendors','reset_expires','reset_expires DATETIME NULL');
 
@@ -267,6 +269,14 @@ async function initDatabase() {
   await ensureColumn('orders','reminded_at','reminded_at DATETIME NULL');
   await ensureColumn('orders','last_call_at','last_call_at DATETIME NULL');
 
+  // Sign-ins. The id is a hash of the one in the visitor's cookie.
+  await executeQuery(`CREATE TABLE IF NOT EXISTS sessions (
+    id CHAR(64) PRIMARY KEY,
+    data TEXT NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX (expires_at)
+  )`);
+
   // Money movements. Rows are only ever added.
   await executeQuery(`CREATE TABLE IF NOT EXISTS transactions (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -295,7 +305,7 @@ async function initDatabase() {
     read_at DATETIME NULL,
     INDEX (recipient_type, recipient_id, id)
   )`);
-  await ensureAdminSchema(ensureColumn);
+  await ensureAdminSchema(ensureColumn, columnExists);
   logger.info('Order, payment, notification and back-office tables ensured');
 }
 

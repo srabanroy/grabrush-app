@@ -261,11 +261,11 @@ test('referrals reward both people, once, up to the cap', async () => {
   const { link } = (await asCustomer('GET', '/api/rewards')).data;
   const code = link.split('/').pop();
   const friends = [await h.createCustomer(), await h.createCustomer()];
-  for (const friend of friends) {
+  for (const [index, friend] of friends.entries()) {
     await h.pool.query('UPDATE users SET referred_by_code = ? WHERE id = ?', [code, friend.id]);
     await referrals.recordSignup(friend.id);
     await referrals.recordSignup(friend.id);
-    assert.equal(await credits.balance(h.pool, friend.id), 300);
+    assert.equal(await credits.balance(h.pool, friend.id), index === 0 ? 300 : 0, 'the starting credit has the same cap');
   }
   await referrals.rewardReferrals();
   assert.equal(await credits.balance(h.pool, customer.id), 0, 'nothing until a pickup');

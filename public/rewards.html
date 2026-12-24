@@ -26,7 +26,7 @@
         page.innerHTML = `
           <section class="my-order"><p>Your credit</p><p class="reward-balance">${money(data.balance)}</p><p>It comes off your next order automatically. The platform fee is always paid by card.</p></section>
           ${data.enabled ? `<section class="my-order"><h2>Invite a friend</h2>
-            <p>${rules.friendReward > 0 ? `Your friend starts with ${money(rules.friendReward)}. ` : ''}You get ${money(rules.referrerReward)} once they pick up their first order, for up to ${rules.maxRewards} friends.</p>
+            <p>${rules.friendReward > 0 ? `Your friend starts with ${money(rules.friendReward)}. ` : ''}You get ${money(rules.referrerReward)} once they pick up their first order. This is for your first ${rules.maxRewards} friends.</p>
             <div class="inline-form"><input id="link" aria-label="Your invite link" value="${esc(data.link)}" readonly><button type="button" id="copy">Copy</button></div>
             <p>${data.joined} joined, ${money(data.earned)} earned</p></section>` : ''}
           <section class="my-order"><h2>Have a code?</h2><form class="inline-form" id="claim"><input name="code" aria-label="Code" required maxlength="30" autocapitalize="characters"><button>Add</button></form></section>

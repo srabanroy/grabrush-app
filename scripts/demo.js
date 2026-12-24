@@ -46,8 +46,8 @@ async function addSampleData(pool) {
 
   // Stores have no map point, so they show up wherever the demo is opened.
   const store = async (email, name, type, address) => (await pool.query(
-    `INSERT INTO vendors (business_name, email, password, location, business_contact, business_type, closing_time, is_verified)
-     VALUES (?, ?, ?, ?, '512-555-0100', ?, '22:00', TRUE)`, [name, email, hash, address, type]))[0].insertId;
+    `INSERT INTO vendors (business_name, email, password, location, business_contact, business_type, closing_time, is_verified, approved_at)
+     VALUES (?, ?, ?, ?, '512-555-0100', ?, '22:00', TRUE, UTC_TIMESTAMP())`, [name, email, hash, address, type]))[0].insertId;
   const product = async (vendor, name, category, price, discount, premium, today) => (await pool.query(
     `INSERT INTO products (vendor_id, name, description, category, price, discount, quantity, is_premium, enable_today)
      VALUES (?, ?, 'Made fresh this morning', ?, ?, ?, 8, ?, ?)`, [vendor, name, category, price, discount, premium, today]))[0].insertId;

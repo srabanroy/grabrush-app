@@ -205,7 +205,8 @@ function timeIn(date, timeZone) {
 
 // Tells customers who asked for deal alerts, either about every store or only their favorites.
 async function announce(vendorId, { title, body }) {
-  const [[vendor]] = await pool.execute('SELECT business_name FROM vendors WHERE id = ?', [vendorId]);
+  const [[vendor]] = await pool.execute('SELECT business_name FROM vendors WHERE id = ? AND approved_at IS NOT NULL AND suspended_at IS NULL', [vendorId]);
+  if (!vendor) return;
   const [users] = await pool.execute('SELECT id, favorites, deal_alerts_favorites_only FROM users WHERE deal_alerts = TRUE');
   for (const user of users) {
     if (user.deal_alerts_favorites_only && !isFavorite(user.favorites, vendorId, vendor.business_name)) continue;

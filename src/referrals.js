@@ -23,12 +23,29 @@ async function referralCode(userId) {
 async function recordSignup(userId) {
   const rules = await getSetting('referrals');
   if (!rules.enabled) return;
-  const [[user]] = await pool.execute('SELECT referred_by_code FROM users WHERE id = ?', [userId]);
-  if (!user || !user.referred_by_code) return;
-  const [[referrer]] = await pool.execute('SELECT id FROM users WHERE referral_code = ? AND id <> ? AND suspended_at IS NULL', [user.referred_by_code, userId]);
-  if (!referrer) return;
-  const [added] = await pool.execute('INSERT IGNORE INTO referrals (referrer_id, friend_id, created_at) VALUES (?, ?, ?)', [referrer.id, userId, new Date()]);
-  if (added.affectedRows) await credits.grant(pool, userId, Math.round(rules.friendReward * 100), 'Welcome credit from a friend\'s invite', expiry(rules.creditDays));
+  const db = await pool.getConnection();
+  try {
+    // Count friends saved while waiting for the lock, not only those from before it.
+    await db.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    await db.beginTransaction();
+    const [[user]] = await db.execute('SELECT referred_by_code FROM users WHERE id = ?', [userId]);
+    // Locking the referrer keeps two friends from both slipping under the cap.
+    const [[referrer]] = user && user.referred_by_code
+      ? await db.execute('SELECT id FROM users WHERE referral_code = ? AND id <> ? AND suspended_at IS NULL FOR UPDATE', [user.referred_by_code, userId]) : [[]];
+    if (referrer) {
+      const [added] = await db.execute('INSERT IGNORE INTO referrals (referrer_id, friend_id, created_at) VALUES (?, ?, ?)', [referrer.id, userId, new Date()]);
+      const [[{ friends }]] = await db.execute('SELECT COUNT(*) AS friends FROM referrals WHERE referrer_id = ?', [referrer.id]);
+      if (added.affectedRows && friends <= rules.maxRewards) {
+        await credits.grant(db, userId, Math.round(rules.friendReward * 100), 'Welcome credit from a friend\'s invite', expiry(rules.creditDays));
+      }
+    }
+    await db.commit();
+  } catch (error) {
+    await db.rollback();
+    throw error;
+  } finally {
+    db.release();
+  }
 }
 
 // Rewards the referrer once the friend has picked up a first order.
