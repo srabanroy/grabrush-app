@@ -456,6 +456,7 @@ so nothing is charged or sent. It needs a local MySQL and only uses a database n
 - Set `DEMO_DB_PORT`, `DEMO_DB_USER` and `DEMO_DB_PASSWORD` if yours is not root with no password on 3306.
 - `npm run demo -- --reset` starts again with fresh sample data. Pickup times are set when the data is added.
 - Customer `cust@test.local`, vendor `vend@test.local`, back office `admin@test.local` and `support@test.local`, all with password `Pass1234`. These exist only in the demo.
+- `render.yaml` hosts the same demo on Render's free plan (`demo/Dockerfile`, app and database in one container). Render asks for `DEMO_CUSTOMER_PASSWORD` and `DEMO_STAFF_PASSWORD`, which replace `Pass1234` there. The free plan sleeps after 15 quiet minutes, and each start resets the sample data.
 
 ## Tests
 
