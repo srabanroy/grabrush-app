@@ -4,7 +4,8 @@ const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
 
-const publicDir = path.join(__dirname, '..', 'public');
+// Photos are the API's data: /uploads/... is a folder inside the API.
+const dataDir = path.join(__dirname, '..');
 const PHOTO_URL = /^\/uploads\/(products|avatars)\/[\w-]+\.(jpe?g|png|webp|gif)$/i;
 
 function imageExtension(bytes) {
@@ -19,7 +20,7 @@ function imageExtension(bytes) {
 
 // Express middleware for one photo. Put it after the sign-in check. Sets req.photoUrl once the photo is saved.
 function photoUpload(field, folder, maxMegabytes) {
-  const directory = path.join(publicDir, 'uploads', folder);
+  const directory = path.join(dataDir, 'uploads', folder);
   fs.mkdirSync(directory, { recursive: true });
   const receive = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxMegabytes * 1024 * 1024, files: 1 } }).single(field);
   return (req, res, next) => receive(req, res, async error => {
@@ -40,7 +41,7 @@ function photoUpload(field, folder, maxMegabytes) {
 // Removes a photo this app saved. Any other address or path is left alone.
 function removePhoto(url) {
   if (typeof url !== 'string' || !PHOTO_URL.test(url)) return;
-  fs.promises.unlink(path.join(publicDir, url)).catch(() => {});
+  fs.promises.unlink(path.join(dataDir, url)).catch(() => {});
 }
 
 // Goes in front of the static files. Uploads are shown as pictures and never run as pages.

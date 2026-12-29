@@ -16,22 +16,36 @@ const bcrypt = require('bcryptjs');
 const { pool, closeConnection } = require('../database');
 const { initDatabase } = require('../src/bootstrap');
 const { app } = require('../app');
+const { createWeb } = require('../../web/server');
 
 const HOUR = 60 * 60 * 1000;
 const PASSWORD = 'Test-pass-1';
+// As deployed: the web app is in front of the API, and tests go through it.
+app.set('trust proxy', 1);
 let server;
+let apiServer;
 let base;
+
+async function listen(application) {
+  const listening = application.listen(0, '127.0.0.1');
+  await new Promise(resolve => listening.once('listening', resolve));
+  return listening;
+}
+
+const urlOf = listening => `http://127.0.0.1:${listening.address().port}`;
+const close = listening => new Promise(resolve => { listening.close(resolve); listening.closeAllConnections(); });
 
 async function startApp() {
   await initDatabase();
-  server = app.listen(0, '127.0.0.1');
-  await new Promise(resolve => server.once('listening', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  apiServer = await listen(app);
+  server = await listen(createWeb(urlOf(apiServer)));
+  base = urlOf(server);
   return base;
 }
 
 async function stopApp() {
-  await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
+  await close(server);
+  await close(apiServer);
   await closeConnection();
 }
 

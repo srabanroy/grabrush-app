@@ -1,6 +1,5 @@
 // Customer browsing, cart, checkout and orders.
 const express = require('express');
-const path = require('path');
 const logger = require('./logger');
 const listings = require('./listings');
 const orders = require('./orders');
@@ -13,13 +12,6 @@ const { listNotifications, markAllRead } = require('./notifications');
 const router = express.Router();
 
 const isCustomer = req => req.session.userId && req.session.userType === 'customer';
-
-function page(route, file) {
-  router.get(route, (req, res) => {
-    if (!isCustomer(req)) return res.redirect('/login');
-    res.sendFile(path.join(__dirname, '..', 'public', file));
-  });
-}
 
 // Wraps a customer-only JSON endpoint: checks the login and turns errors into clear answers.
 function api(handler) {
@@ -45,11 +37,6 @@ function itemFrom(body) {
   if (!['mystery_box', 'product'].includes(body.type) || !id) throw new orders.OrderError(400, 'Unknown item');
   return { type: body.type, id };
 }
-
-page('/mystery-box', 'mystery-box.html');
-page('/cart', 'cart.html');
-page('/my-orders', 'my-orders.html');
-page('/order-confirmation', 'order-confirmation.html');
 
 // A few live deals for the public home page. No addresses, map points or ids.
 router.get('/api/public/deals', async (req, res) => {
@@ -163,7 +150,6 @@ router.put('/api/deal-alerts', api(async req => {
 }));
 
 /* Credit, referrals and codes */
-page('/rewards', 'rewards.html');
 router.get('/api/rewards', api(req => referrals.customerRewards(req.session.userId)));
 router.post('/api/rewards/claim', api(req => referrals.claimPromo(req.session.userId, req.body.code)));
 

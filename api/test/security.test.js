@@ -21,13 +21,13 @@ const { createSettlements } = require('../src/settlements');
 const referrals = require('../src/referrals');
 const { saveSetting } = require('../src/settings');
 
-const publicDir = path.join(__dirname, '..', 'public');
+const dataDir = path.join(__dirname, '..');
 const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(20)]);
 const saved = [];
 
 before(h.startApp);
 after(async () => {
-  for (const url of saved) fs.rmSync(path.join(publicDir, url), { force: true });
+  for (const url of saved) fs.rmSync(path.join(dataDir, url), { force: true });
   await h.stopApp();
 });
 beforeEach(async () => { await h.resetData(); mails.length = 0; });
@@ -112,7 +112,7 @@ test('signing up needs the emailed link, before it expires, and never changes an
 });
 
 test('photos need a sign-in and must really be pictures', async () => {
-  const folder = path.join(publicDir, 'uploads', 'avatars');
+  const folder = path.join(dataDir, 'uploads', 'avatars');
   const count = () => fs.readdirSync(folder).length;
   const start = count();
   assert.equal((await upload('/api/profile/avatar', 'avatar', PNG, 'a.png')).status, 401);
@@ -142,7 +142,7 @@ test('a store photo never lands on the customer with the same number', async () 
   assert.equal((await h.one('SELECT avatar_url FROM users')).avatar_url, null);
   const { logo_url: logo } = await h.one('SELECT logo_url FROM vendors');
   saved.push(logo);
-  assert.ok(fs.existsSync(path.join(publicDir, logo)));
+  assert.ok(fs.existsSync(path.join(dataDir, logo)));
 });
 
 test('deleting a product removes its own photo and nothing else', async () => {
@@ -168,11 +168,11 @@ test('deleting a product removes its own photo and nothing else', async () => {
   await h.pool.query('UPDATE products SET image_url = ? WHERE id = ?', [url, copy]);
   await (await h.login(other.email))('DELETE', `/vendor/products/${copy}`);
   await new Promise(resolve => setTimeout(resolve, 100));
-  assert.ok(fs.existsSync(path.join(publicDir, url)), 'still used by the first store');
+  assert.ok(fs.existsSync(path.join(dataDir, url)), 'still used by the first store');
   assert.equal((await asVendor('PUT', `/vendor/products/${made.data.id}`, { image_url: url, name: 'Tart 2' })).status, 200, 'the current photo can be kept');
   await asVendor('DELETE', `/vendor/products/${made.data.id}`);
   await new Promise(resolve => setTimeout(resolve, 100));
-  assert.ok(!fs.existsSync(path.join(publicDir, url)));
+  assert.ok(!fs.existsSync(path.join(dataDir, url)));
 });
 
 test('a new store is hidden and unpaid until an admin approves it', async () => {

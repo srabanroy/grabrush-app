@@ -58,16 +58,6 @@ router.post('/send-verification', async (req, res) => {
   }
 });
 
-// Forgot password page
-router.get('/forgot-password', (req, res) => {
-  res.sendFile(require('path').join(__dirname, '..', 'public', 'forgot-password.html'));
-});
-
-// Reset password page
-router.get('/reset-password', (req, res) => {
-  res.sendFile(require('path').join(__dirname, '..', 'public', 'reset-password.html'));
-});
-
 // Request password reset
 router.post('/forgot-password', async (req, res) => {
   try {

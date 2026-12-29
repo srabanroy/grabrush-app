@@ -1,0 +1,38 @@
+{
+  "name": "grabrush-api",
+  "version": "1.0.0",
+  "description": "GrabRush API",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js",
+    "create-admin": "node scripts/create-admin.js",
+    "demo": "node scripts/demo.js",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "dev": "nodemon app.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "crypto": "^1.0.1",
+    "dotenv": "^16.3.1",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.2.1",
+    "express-session": "^1.18.2",
+    "express-validator": "^7.3.0",
+    "multer": "^2.1.1",
+    "mysql2": "^3.6.5",
+    "nodemailer": "^11.1.0",
+    "stripe": "^23.4.0",
+    "winston": "^3.18.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.2"
+  },
+  "keywords": [
+    "nodejs",
+    "sql",
+    "database",
+    "mysql"
+  ],
+  "author": "",
+  "license": "MIT"
+}

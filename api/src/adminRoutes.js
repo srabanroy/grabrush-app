@@ -1,6 +1,5 @@
 // The back office. Every endpoint names the permission it needs.
 const express = require('express');
-const path = require('path');
 const { pool } = require('../database');
 const logger = require('./logger');
 const staffing = require('./staff');
@@ -16,13 +15,9 @@ const { DEFAULT_TIME_ZONE, today, addDays, zonedTime, isCalendarDate, dateOnly }
 const { AdminError, audit, can } = staffing;
 const router = express.Router();
 const DAY = 24 * 3600000;
-const file = name => path.join(__dirname, '..', 'public', name);
 const isEmail = value => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) && value.length <= 100;
 
 /* ---------- Signing in ---------- */
-
-router.get('/login', (req, res) => res.sendFile(file('admin-login.html')));
-router.get('/invite', (req, res) => res.sendFile(file('admin-login.html')));
 
 function publicApi(handler) {
   return async (req, res) => {
@@ -52,13 +47,6 @@ router.post('/invite', publicApi(async req => {
 }));
 
 router.post('/logout', (req, res) => req.session.destroy(() => res.json({ success: true })));
-
-router.get('/', async (req, res, next) => {
-  try {
-    if (!await staffing.currentStaff(req)) return res.redirect('/admin/login');
-    res.sendFile(file('admin.html'));
-  } catch (error) { next(error); }
-});
 
 function api(permission, handler) {
   return publicApi(async req => {

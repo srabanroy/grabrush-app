@@ -29,3 +29,21 @@ test('live deals are public, without addresses, map points or ids', async () => 
   assert.equal(deals[0].savePercent, 60);
   for (const field of ['id', 'vendorId', 'address', 'lat', 'lng', 'quantity']) assert.equal(field in deals[0], false);
 });
+
+test('the API says who is signed in', async () => {
+  const signedOut = await (await get('/api/session')).json();
+  assert.deepEqual(signedOut, { success: true, signedIn: false, userType: null, userName: null, staff: false });
+  const vendor = await helpers.createVendor('Corner Bakery');
+  const { data } = await (await helpers.login(vendor.email))('GET', '/api/session');
+  assert.deepEqual(data, { success: true, signedIn: true, userType: 'vendor', userName: 'Corner Bakery', staff: false });
+});
+
+test('the web app answers clearly when the API is down', async () => {
+  const web = require('../../web/server').createWeb('http://127.0.0.1:1').listen(0, '127.0.0.1');
+  await new Promise(resolve => web.once('listening', resolve));
+  try {
+    const reply = await fetch(`http://127.0.0.1:${web.address().port}/api/listings`);
+    assert.equal(reply.status, 502);
+    assert.equal((await reply.json()).success, false);
+  } finally { web.close(); web.closeAllConnections(); }
+});

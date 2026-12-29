@@ -10,7 +10,7 @@ function baseUrl() {
   if (process.env.PUBLIC_URL) return process.env.PUBLIC_URL.replace(/\/+$/, '');
   return process.env.NODE_ENV === 'production'
     ? 'https://grabrush.shop'
-    : `http://localhost:${process.env.PORT || 9000}`;
+    : 'http://localhost:9000';
 }
 
 // Signs the sign-in cookie. Without a set value, a local run makes one up and a restart signs everyone out.

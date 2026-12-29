@@ -18,4 +18,4 @@ until mariadb-admin --no-defaults --socket="$SOCKET" -u root ping > /dev/null 2>
   kill -0 $! 2> /dev/null || { echo 'The demo database did not start.'; exit 1; }
   sleep 0.5
 done
-exec node scripts/demo.js --reset
+exec node api/scripts/demo.js --reset
