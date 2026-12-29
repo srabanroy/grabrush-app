@@ -1,7 +1,6 @@
 // Help page for customers and vendors, and the address an email service posts incoming mail to.
 const crypto = require('crypto');
 const express = require('express');
-const path = require('path');
 const { pool } = require('../database');
 const logger = require('./logger');
 const support = require('./support');
@@ -30,11 +29,6 @@ function required(value, name, max) {
   if (text.length > max) throw new AdminError(400, `${name} is too long`);
   return text;
 }
-
-router.get('/support', (req, res) => {
-  if (!owner(req)) return res.redirect('/login');
-  res.sendFile(path.join(__dirname, '..', 'public', 'support.html'));
-});
 
 router.get('/api/support', api(async req => ({ threads: await support.listOwnThreads(owner(req)), tags: support.TAGS })));
 router.get('/api/support/:id', api(async req => ({ thread: await support.getThread(Number(req.params.id) || 0, owner(req)) })));

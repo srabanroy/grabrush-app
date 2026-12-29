@@ -1,6 +1,6 @@
 .git
-.env
+**/.env
 .idea
-node_modules
-public/uploads
-test
+**/node_modules
+api/uploads
+api/test

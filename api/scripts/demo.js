@@ -106,12 +106,18 @@ async function addSampleData(pool) {
 (async () => {
   await prepareDatabase();
   const { app } = require('../app');
+  const { createWeb } = require('../../web/server');
   const { sweep } = require('../src/orders');
   const { pool } = require('../database');
   const { initDatabase } = require('../src/bootstrap');
   await initDatabase();
   await addSampleData(pool);
-  await new Promise((resolve, reject) => app.listen(Number(port), hosted ? '0.0.0.0' : '127.0.0.1', resolve).on('error', reject));
+  const listen = (server, at, host) => new Promise((resolve, reject) => server.listen(at, host, resolve).on('error', reject));
+  // The API stays private to this computer; visitors come in through the web app.
+  app.set('trust proxy', 1);
+  const apiPort = Number(process.env.DEMO_API_PORT || 9001);
+  await listen(app, apiPort, '127.0.0.1');
+  await listen(createWeb(`http://127.0.0.1:${apiPort}`), Number(port), hosted ? '0.0.0.0' : '127.0.0.1');
   setInterval(sweep, 60 * 1000);
   console.log(`\nGrabRush demo: ${url}\nCustomer: cust@test.local\nVendor:   vend@test.local\nBack office: ${url}/admin with admin@test.local or support@test.local\nPassword: ${hosted ? 'set in the hosting settings' : customerPassword}\n`);
 })().catch(error => {

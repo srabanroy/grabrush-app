@@ -29,6 +29,19 @@
 3. Configure environment variables
 4. Deploy
 
+## 🧩 Two services
+
+| Service | Start command | Settings |
+| --- | --- | --- |
+| API | `npm run start:api` | Everything below, plus `PUBLIC_URL` = the **web app's** address and `TRUST_PROXY=1`. Keep `api/uploads/` on a disk that survives deploys. |
+| Web | `npm run start:web` | `API_URL` = the API's **private network** address, `TRUST_PROXY=1`, `NODE_ENV=production`. |
+
+Run `npm ci` at the repository root. Point the web app at the API's private address: through its public one, the API
+would count every visitor as the web server, and they would share one sign-in limit. A mobile app uses the public one.
+
+**Upgrading a server that has photos:** move `public/uploads/` to `api/uploads/` before starting, and move `.env` to `api/.env`.
+Stripe webhooks and inbound email can keep using the web address.
+
 ## 📋 Pre-Deployment Checklist
 
 ### 1. Database Setup

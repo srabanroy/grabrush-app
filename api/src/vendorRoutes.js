@@ -1,5 +1,4 @@
 const express = require('express');
-const path = require('path');
 const { body, validationResult } = require('express-validator');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
@@ -20,10 +19,6 @@ function requireVendor(req, res, next) {
     return res.status(403).json({ success: false, error: 'Vendor authentication required' });
   }
   next();
-}
-
-function sendVendorPage(res, filename){
-  res.sendFile(path.join(__dirname, '..', 'public', filename));
 }
 
 const handleProductImageUpload = photoUpload('image_file', 'products', 5);
@@ -97,15 +92,6 @@ async function removeUnusedPhoto(url) {
     'SELECT 1 FROM products WHERE image_url = ? UNION ALL SELECT 1 FROM mystery_boxes WHERE image_url = ? UNION ALL SELECT 1 FROM vendors WHERE logo_url = ? LIMIT 1', [url, url, url]);
   if (used.success && !used.data.length) removePhoto(url);
 }
-
-router.get('/dashboard', requireVendor, (req, res) => sendVendorPage(res, 'vendor-dashboard.html'));
-router.get('/orders-page', requireVendor, (req, res) => sendVendorPage(res, 'vendor-orders.html'));
-router.get('/products-page', requireVendor, (req, res) => sendVendorPage(res, 'vendor-products.html'));
-router.get('/product-edit', requireVendor, (req, res) => sendVendorPage(res, 'vendor-product-edit.html'));
-router.get('/account', requireVendor, (req, res) => sendVendorPage(res, 'vendor-account.html'));
-router.get('/products/new', requireVendor, (req, res) => sendVendorPage(res, 'vendor-product-new.html'));
-router.get('/mystery-boxes/new', requireVendor, (req, res) => sendVendorPage(res, 'vendor-mystery-box-new.html'));
-router.get('/schedule-offer', requireVendor, (req, res) => sendVendorPage(res, 'vendor-schedule-offer.html'));
 
 // Create product
 router.post('/products',

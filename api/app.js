@@ -17,14 +17,13 @@ const { sessionSecret, trustProxy } = require('./src/config');
 const app = express();
 // Behind a hosting proxy, the visitor's address and HTTPS are only known from what the proxy passes on.
 app.set('trust proxy', trustProxy());
-const PORT = process.env.PORT || 9000;
+const PORT = process.env.PORT || 9001;
 
 // Middleware
 app.post('/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
-app.use('/uploads', guardUploads);
-app.use(express.static('public'));
+app.use('/uploads', guardUploads, express.static(path.join(__dirname, 'uploads')));
 
 // Session middleware
 const sessionStore = new DatabaseSessionStore();
@@ -54,45 +53,9 @@ app.use(async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-const signedInHome = req => (req.session.userType === 'vendor' ? '/vendor/dashboard' : '/welcome');
-const publicPage = file => (req, res) => res.sendFile(path.join(__dirname, 'public', file));
-
-// The public home page. Old links to sign-in messages still work.
-app.get('/', (req, res, next) => {
-  if (req.query.error || req.query.success) return res.redirect(`/login?${new URLSearchParams(req.query)}`);
-  if (req.session.userId) return res.redirect(signedInHome(req));
-  return publicPage('home.html')(req, res, next);
-});
-app.get('/login', (req, res, next) => (req.session.userId ? res.redirect(signedInHome(req)) : publicPage('login.html')(req, res, next)));
-app.get('/for-restaurants', publicPage('for-restaurants.html'));
-
-// Serve the email verification page
-app.get('/verify-email', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'verify-email.html'));
-});
-
-// Serve the register page
-app.get('/register', (req, res) => {
-  const token = req.query.token;
-  if (!token) {
-    return res.redirect('/verify-email');
-  }
-  res.sendFile(path.join(__dirname, 'public', 'register.html'));
-});
-
-// Serve the food photos page
-app.get('/food-photos', (req, res) => {
-  if (!req.session.userId) {
-    return res.redirect('/login');
-  }
-  res.sendFile(path.join(__dirname, 'public', 'food-photos.html'));
-});
-
 // Aggregated router mounts auth, general, and vendor routes
 const { buildRouter } = require('./src/routes');
 app.use('/', buildRouter());
-
-// (Removed large inline auth & vendor route implementations - now handled by modular routers)
 
 // Get all users endpoint (for admin purposes)
 app.get('/users', async (req, res) => {
@@ -105,8 +68,6 @@ app.get('/users', async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
-
-// /welcome now handled in generalRoutes
 
 // Start server
 const { initDatabase } = require('./src/bootstrap');

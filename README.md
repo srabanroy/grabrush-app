@@ -40,38 +40,32 @@ Grabrush now supports both customer food discovery and vendor management of prod
 
 ## Project Structure
 
+Two apps in one repository (npm workspaces), deployed as two services.
+
 ```
-app.js                     # Server bootstrap: middleware, rate limiters, mounts aggregated router, starts server
-database.js                # MySQL pool & helper (executeQuery, testConnection, closeConnection)
-public/                    # Static frontend pages & assets
-  theme.css                # Fonts and colors. style.css, vendor.css, home.css and admin.css build on it
-  dishes/                  # Drawn dishes, shown when an item has no photo
-  home.html
-  for-restaurants.html
-  login.html
-  verify-email.html
-  register.html
-  food-photos.html
-  vendor-dashboard.html
-  vendor-product-new.html
-  vendor-mystery-box-new.html
-src/
-  logger.js                # Winston logger configuration (shared)
-  bootstrap.js             # initDatabase() - ensures schema & columns
-  email.js                 # createTransporter() & buildVerificationLink()
-  authRoutes.js            # /send-verification, /register, /login, /logout
-  vendorRoutes.js          # /vendor/* product, mystery box, metrics, orders
-  generalRoutes.js         # /welcome and future non-auth simple pages
-  routes/index.js          # buildRouter() combines auth, general, vendor routes
+api/                       # The API: everything a web or mobile client calls
+  app.js                   # Server bootstrap: middleware, rate limiters, routers
+  database.js              # MySQL pool & helpers
+  src/                     # Routes (*Routes.js) and business logic
+  uploads/                 # Uploaded photos, served at /uploads/... (not in git)
+  scripts/                 # create-admin, demo
+  test/                    # End-to-end tests, run through the web app
+web/                       # The web app: customer, vendor and back office
+  server.js                # Serves pages, forwards every other request to the API
+  pages.js                 # The two pages rendered with the visitor's name
+  public/                  # Static pages, scripts, styles, fonts
 ```
+
+The browser only talks to the web app, so cookies, form posts and redirects stay on one site.
+A mobile app talks to the API directly. `GET /api/session` says who is signed in.
 
 ## Architecture Overview
 
-1. Request enters Express (`app.js`).
-2. Global middleware: JSON/urlencoded parsing, static file serving, session, rate limiting.
+1. A browser request enters the web app (`web/server.js`), which serves static files and pages and forwards the rest to the API.
+2. API middleware (`api/app.js`): JSON/urlencoded parsing, uploads, session, rate limiting.
 3. Aggregated router (`buildRouter()`) delegates to:
    - `authRoutes` for authentication & verification
-   - `generalRoutes` for generic logged-in pages (currently `/welcome`)
+   - `generalRoutes` for profile, favorites and session data
    - `vendorRoutes` for vendor dashboard, products, mystery boxes, orders
 4. Vendor-specific endpoints enforce session + userType check in `vendorRoutes` middleware.
 5. Data access uses `executeQuery` with parameterized SQL.
@@ -121,7 +115,8 @@ router.use('/', orderHistoryRoutes);
 
 | Variable | Purpose | Default |
 |----------|---------|---------|
-| PORT | Server port | 9000 |
+| PORT | Port of the app being started | web 9000, API 9001 |
+| API_URL | Web app only: where the API is | http://127.0.0.1:9001 |
 | NODE_ENV | Environment mode | development |
 | LOG_LEVEL | Winston log level | info |
 | DB_HOST | MySQL host | localhost |
@@ -210,7 +205,7 @@ DB_NAME=Practice
 You are now ready to run the application.
 
 ### 3. Email Configuration
-For email verification to work, you need to configure email settings. Create a `.env` file:
+For email verification to work, you need to configure email settings. In `api/.env`:
 
 ```env
 EMAIL_USER=your-email@gmail.com
@@ -224,19 +219,24 @@ EMAIL_PASS=your-app-password
 
 ### 4. Additional Environment Options
 
-Optional environment variables:
+Each app reads the `.env` file in its own folder. Put the database, email and payment settings in `api/.env`:
 ```env
-PORT=9000
 NODE_ENV=development
 LOG_LEVEL=info
+TRUST_PROXY=1
 ```
+`TRUST_PROXY=1` tells the API that the web app is in front of it. Don't set `PORT` to the same value in both.
 
 ### 5. Run the Application
+In two terminals:
 ```bash
-npm start
+npm run start:api
+```
+```bash
+npm run start:web
 ```
 
-The application will be available at `http://localhost:9000`
+Open `http://localhost:9000`. (`dev:api` and `dev:web` restart on changes.)
 
 ## User & Vendor Flow
 
@@ -406,9 +406,9 @@ Customers buy vendors' real mystery boxes and products. Prices and stock always 
 | `STRIPE_SECRET_KEY` | Turns on Stripe Checkout. Use a `sk_test_...` key locally; live keys are refused unless `NODE_ENV=production`. Without a key, orders are marked paid by a built-in test provider and no money moves. Production will not take orders without a key. |
 | `STRIPE_WEBHOOK_SECRET` | Lets Stripe confirm payments at `/stripe/webhook`. Optional: the app also checks with Stripe when the customer returns and once a minute after a payment expires. |
 | `PLATFORM_FEE`, `DELIVERY_FEE` | Fees in dollars. Default `1` and `0`, because orders are pickup only. |
-| `PUBLIC_URL` | Site address used in emails and payment links. |
+| `PUBLIC_URL` | The web app's address, used in emails and payment links. |
 | `SESSION_SECRET` | Signs the sign-in cookie. Required in production, at least 32 characters: `openssl rand -hex 32`. Without it, a local restart signs everyone out. |
-| `TRUST_PROXY` | How many hosting proxies are in front of the app. Default `1` in production and `0` elsewhere. Use `0` only if visitors reach the app directly. |
+| `TRUST_PROXY` | How many proxies are in front of each app. For the API, the web app counts as one. Default `1` in production and `0` elsewhere. Use `0` only if visitors reach the app directly. |
 | `EMAIL_TRANSPORT=log` | Writes emails to the log and sends nothing. Use it for local work. |
 
 A product's discount is a percentage off its price. Dates are stored in UTC.
