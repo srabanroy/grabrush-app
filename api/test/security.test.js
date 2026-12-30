@@ -85,8 +85,11 @@ test('reset emails go to the saved address with the configured site address', as
 test('a store can reset its password after signing up by email', async () => {
   await post('/send-verification', { email: 'store@test.local' });
   const token = tokenIn(mails[0]);
-  const form = { userType: 'vendor', email: 'store@test.local', token, password: 'First-pass-1', businessName: 'Store', location: '1 Main St', businessContact: '555' };
+  const form = { userType: 'vendor', email: 'store@test.local', token, password: 'First-pass-1', businessName: 'Store', businessType: 'grocery', location: '1 Main St', businessContact: '555' };
+  assert.equal((await post('/register', { ...form, businessType: undefined })).status, 400, 'a store must choose');
+  assert.equal((await post('/register', { ...form, businessType: 'cafe' })).status, 400);
   assert.equal(goesTo(await post('/register', form)), '/login');
+  assert.equal((await h.one('SELECT business_type FROM vendors WHERE email = ?', ['store@test.local'])).business_type, 'grocery');
   await post('/forgot-password', { email: 'store@test.local' });
   assert.equal(goesTo(await post('/reset-password', { token: tokenIn(mails[1]), password: 'Second-pass-1', confirm: 'Second-pass-1' })), '/login');
   assert.equal(goesTo(await signIn('store@test.local', 'Second-pass-1')), '/vendor/dashboard');
@@ -94,7 +97,7 @@ test('a store can reset its password after signing up by email', async () => {
 
 test('signing up needs the emailed link, before it expires, and never changes an existing account', async () => {
   const vendor = await h.createVendor();
-  const form = { userType: 'vendor', password: 'Other-pass-1', businessName: 'Taken', location: '1 Main St', businessContact: '555' };
+  const form = { userType: 'vendor', password: 'Other-pass-1', businessName: 'Taken', businessType: 'restaurant', location: '1 Main St', businessContact: '555' };
   assert.equal((await post('/register', { ...form, email: vendor.email, token: 'made-up' })).status, 400);
   assert.equal((await post('/register', { ...form, email: 'new@test.local', token: 'made-up' })).status, 400);
   assert.equal((await h.one('SELECT business_name FROM vendors WHERE id = ?', [vendor.id])).business_name, 'Corner Bakery');

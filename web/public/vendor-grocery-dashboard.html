@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Grocery Dashboard - GrabRush</title>
+  <link rel="stylesheet" href="/style.css" />
+<link rel="stylesheet" href="/vendor.css" />
+  </head>
+<body>
+  <div class="app-container vendor-page">
+    <header class="app-header">
+      <div class="header-top">
+        <h1 class="page-title">Grocery dashboard</h1>
+        <button class="notification-bell" id="notificationBell" aria-label="Notifications" aria-expanded="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
+          <span class="notification-dot" style="display:none"></span>
+        </button>
+      </div>
+    </header>
+    <main class="main-content">
+
+    <div class="vendor-notifications" id="vendorNotifications" hidden></div>
+
+    <div class="metrics" id="metrics">
+      <div class="metric-card"><div class="metric-label">Orders today</div><div class="metric-value" id="metric-today">0</div></div>
+      <div class="metric-card ready"><div class="metric-label">Ready for pickup</div><div class="metric-value" id="metric-ready">0</div></div>
+      <div class="metric-card"><div class="metric-label">Completed</div><div class="metric-value" id="metric-completed">0</div></div>
+    </div>
+
+    <a href="/vendor/insights" class="insight-card" id="insightCard" hidden></a>
+
+    <h2 class="section-title">Quick actions</h2>
+    <div class="quick-actions">
+      <a href="/vendor/products/new" class="action-btn main"><img src="/dishes/fruit.svg" alt=""><strong>Add a grocery item</strong><span>Near its date and still good</span></a>
+      <a href="/vendor/schedule-offer" class="action-btn"><img src="/dishes/milk.svg" alt=""><strong>Run an offer</strong><span>A discount now or on a date</span></a>
+    </div>
+
+    <div class="section-header section-title"><h2>Shelf check</h2><a href="/vendor/products-page" class="see-all-link">All items</a></div>
+    <div id="shelf-list"></div>
+
+    <div class="section-header section-title"><h2>Recent orders</h2><a href="/vendor/orders-page" class="see-all-link">See all</a></div>
+    <div id="orders-list"></div>
+    <form action="/logout" method="POST"><button type="submit" class="logout-button">Log out</button></form>
+    </main>
+  </div>
+<nav class="bottom-nav" data-nav="vendor-home"></nav>
+<script src="/common.js"></script>
+  <script>
+    const { esc } = GR;
+    async function fetchJSON(url, options={}) { 
+      const res = await fetch(url, options); 
+      if(!res.ok){ throw new Error('Request failed: '+res.status); } 
+      return res.json(); 
+    }
+    
+    function formatPickupWindow(start, end) {
+      if (!end) return '';
+      return GR.pickupWindow(start, end);
+    }
+
+    async function loadMetrics(){
+      try { 
+        const data = await fetchJSON('/vendor/dashboard/metrics?since=' + encodeURIComponent(new Date(new Date().setHours(0,0,0,0)).toISOString())); 
+        if(data.success){
+          document.getElementById('metric-today').textContent = data.data.todaysOrders;
+          document.getElementById('metric-ready').textContent = data.data.readyOrders;
+          document.getElementById('metric-completed').textContent = data.data.completedOrders;
+        }
+      } catch(e){ console.error(e); }
+    }
+
+    async function loadInsights(){
+      try {
+        const data = await GR.request('/vendor/insights/data?days=7');
+        const card = document.getElementById('insightCard');
+        card.innerHTML = `<span>Earned in the last 7 days, after fees<strong>${GR.money(data.earned)}</strong></span>
+          <span>Your rating<strong>${data.rating ? `★ ${data.rating.average.toFixed(1)}` : 'None yet'}</strong></span><b>See insights</b>`;
+        card.hidden = false;
+      } catch(e){ console.error(e); }
+    }
+
+    async function loadOrders(){
+      try { 
+        const data = await fetchJSON('/vendor/orders?limit=10'); 
+        const list = document.getElementById('orders-list'); 
+        list.innerHTML = '';
+        if(data.success && data.data.length > 0){ 
+          data.data.forEach(o => {
+            const orderCard = document.createElement('div');
+            orderCard.className = 'order-card';
+            
+            const orderDetails = o.description || '';
+            
+            const pickupWindow = formatPickupWindow(o.pickup_start_time, o.pickup_end_time);
+            const statusClass = ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'completed' : 'in_progress';
+            const statusText = o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'New';
+            
+            orderCard.innerHTML = `
+              <div class="order-left">
+                <div class="order-type">Order #${o.id}</div>
+                <div class="order-title">${o.quantity} × ${esc(o.item_title || 'Item')}</div>
+                <div class="order-details">${esc(orderDetails)}</div>
+                ${pickupWindow ? `<div class="order-pickup">Pickup: ${pickupWindow}</div>` : ''}
+              </div>
+              <div class="order-right">
+                <div class="order-price">${GR.money(o.price)}</div>
+                <span class="order-pill ${statusClass}">${statusText}</span>
+              </div>
+            `;
+            list.appendChild(orderCard);
+          }); 
+        } else {
+          list.innerHTML = '<p class="listing-empty">No orders yet. They show up here as soon as a customer pays.</p>';
+        }
+      } catch(e){ console.error(e); }
+    }
+
+    // Groceries hidden for being too close to their date, then the ones that soon will be.
+    async function loadShelf(){
+      try {
+        const { data } = await GR.request('/vendor/catalog');
+        const soon = data.filter(i => i.blocked || (i.fresh_until && GR.daysLeft(i.fresh_until) <= 5))
+          .sort((a, b) => !!b.blocked - !!a.blocked || String(a.fresh_until).localeCompare(String(b.fresh_until)));
+        document.getElementById('shelf-list').innerHTML = soon.length
+          ? soon.map(i => `<a class="order-card shelf-item" href="/vendor/product-edit?id=${i.id}">
+              <div class="order-left"><div class="order-title">${esc(i.name)}${i.size ? ` (${esc(i.size)})` : ''}</div>
+                <div class="order-details">${i.blocked ? `Hidden from customers: ${esc(i.blocked)}` : `Fresh until ${GR.shortDate(i.fresh_until)}. ${i.quantity} left.`}</div></div>
+              <div class="order-right"><span class="order-pill ${i.blocked ? 'cancelled' : 'ready'}">${i.blocked ? 'Hidden' : 'Sell soon'}</span></div></a>`).join('')
+          : '<p class="listing-empty">Nothing close to its date. Items show up here 5 days before.</p>';
+      } catch(e){ console.error(e); }
+    }
+
+    async function loadNotifications() {
+      try {
+        const { notifications } = await GR.request('/vendor/notifications');
+        document.querySelector('.notification-dot').style.display = notifications.some(n => !n.read_at) ? 'block' : 'none';
+        document.getElementById('vendorNotifications').innerHTML = notifications.length
+          ? notifications.map(n => `<a href="${esc(n.link || '#')}"><strong>${esc(n.title)}</strong>${n.body ? `<span>${esc(n.body)}</span>` : ''}</a>`).join('')
+          : '<p>No notifications yet.</p>';
+      } catch (error) { console.error(error); }
+    }
+
+
+    // Initial load
+    loadMetrics();
+    loadInsights();
+    loadOrders();
+    loadShelf();
+    loadNotifications();
+    
+    // Refresh on notification bell click
+    document.getElementById('notificationBell').addEventListener('click', async e => {
+      const panel = document.getElementById('vendorNotifications');
+      panel.hidden = !panel.hidden;
+      e.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+      loadMetrics();
+      loadOrders();
+      if (!panel.hidden) {
+        await loadNotifications();
+        GR.request('/vendor/notifications/read', { method: 'POST' }).catch(() => {});
+        document.querySelector('.notification-dot').style.display = 'none';
+      }
+    });
+    setInterval(() => { if (!document.hidden) { loadMetrics(); loadInsights(); loadOrders(); loadShelf(); loadNotifications(); } }, 30000);
+  </script>
+  </body>
+</html>

@@ -147,17 +147,18 @@ async function finishSignup(table, email, token, fields) {
 // Registration (user & vendor)
 router.post('/register', async (req, res) => {
   try {
-    const { userType, email, password, token, name, street, city, zip, phone, businessName, location, businessContact } = req.body;
+    const { userType, email, password, token, name, street, city, zip, phone, businessName, businessType, location, businessContact } = req.body;
     if (!isText(token) || !isText(email)) return res.status(400).send('Token and email are required');
     const vendor = userType === 'vendor';
     if (vendor && ![businessName, password, location, businessContact].every(isText)) {
       return res.status(400).send('Business Name, Password, Location, and Business Contact No. are required');
     }
+    if (vendor && !['restaurant', 'grocery'].includes(businessType)) return res.status(400).send('Choose restaurant or grocery store');
     if (!vendor && ![name, password].every(isText)) return res.status(400).send('Name, email, and password are required');
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const id = vendor
-      ? await finishSignup('vendors', email, token, { business_name: businessName, password: hashedPassword, location, business_contact: businessContact })
+      ? await finishSignup('vendors', email, token, { business_name: businessName, business_type: businessType, password: hashedPassword, location, business_contact: businessContact })
       : await finishSignup('users', email, token, { name, password: hashedPassword, street: street || null, city: city || null, zip: zip || null, phone: phone || null });
     if (!id) return res.status(400).send('This link has expired or was already used. Ask for a new one at /verify-email');
 

@@ -111,6 +111,16 @@ const ProductForm = (() => {
       refresh();
     }
 
+    // Grocery stores list only groceries, restaurants everything else. An item's current category always stays.
+    GR.request('/vendor/account/summary').then(({ data }) => {
+      const grocer = data.vendor.business_type === 'grocery';
+      if (grocer && !elements.category.value) elements.category.value = 'grocery';
+      [...elements.category.options].forEach(option => {
+        if (option.value !== elements.category.value && (option.value === 'grocery') !== grocer) option.remove();
+      });
+      refresh();
+    }).catch(error => console.error(error));
+
     refresh();
     return { refresh, fill };
   }

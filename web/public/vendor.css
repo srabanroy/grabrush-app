@@ -121,3 +121,7 @@ form label > :is(input, select, textarea), #editForm .col > :is(input, select) {
 .store-fields { margin: 14px 0; }
 #storeForm .actions { margin-top: 14px; }
 @media print { .bottom-nav, .app-header, .no-print { display: none !important; } body { padding: 0 !important; } }
+.shelf-item { color: inherit; text-decoration: none; }
+.store-type { display: grid; gap: 6px; margin: 0; font-size: 15px; font-weight: 600; }
+.store-type strong { min-height: 46px; display: flex; align-items: center; padding: 0 14px; border-radius: 12px; background: var(--ground); font-weight: 400; }
+.store-type small { font-weight: 400; }

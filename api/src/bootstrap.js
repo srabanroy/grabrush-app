@@ -177,7 +177,9 @@ async function initDatabase() {
   logger.info('Scheduled offers table ensured');
 
   // Vendor details customers see
-  await ensureColumn('vendors','business_type',"business_type ENUM('restaurant','grocery') NOT NULL DEFAULT 'restaurant'");
+  // Chosen at sign-up, so no default. Older databases had NOT NULL DEFAULT 'restaurant'; existing values stay.
+  await ensureColumn('vendors','business_type',"business_type ENUM('restaurant','grocery') NULL");
+  await ensureModifyNullable('vendors','business_type',"ENUM('restaurant','grocery')");
   await ensureColumn('vendors','logo_url','logo_url VARCHAR(500) NULL');
   await ensureColumn('vendors','lat','lat DECIMAL(9,6) NULL');
   await ensureColumn('vendors','lng','lng DECIMAL(9,6) NULL');

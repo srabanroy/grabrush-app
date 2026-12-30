@@ -2,6 +2,48 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## December 30, 2026 (branch `claude/happy-goldberg-8hbmm5`): restaurants and grocery stores
+
+Built on `main` at `b87e185`.
+
+### Check before merging or deploying
+
+- **Existing stores stay as they are.** Every store made before this was saved as a restaurant. A real grocery store has to be
+  switched by an admin in the back office (Contacts, the store, Business type). Until then it can't list new groceries.
+- **Listings of the wrong kind are left alone.** A restaurant's old grocery items, or a grocery store's old meals or mystery boxes,
+  stay on sale and can still be edited. Only new listings and category changes are checked.
+- **The database updates itself** when the API starts: `vendors.business_type` can now be empty and has no default. Saved values stay.
+
+### Added
+
+**Choose restaurant or grocery store at sign-up.** The vendor form asks first, with nothing picked, and won't send without an
+answer. The API refuses a vendor sign-up without one. Files: `web/public/register.html`, `api/src/authRoutes.js`.
+
+**Grocery dashboard** at the same address, `/vendor/dashboard`, for grocery stores: add a grocery item, run an offer, and a
+**Shelf check** of items hidden for being too close to their date or within 5 days of it. No mystery boxes or dine-in.
+Files: `web/public/vendor-grocery-dashboard.html`, `web/server.js`.
+
+### Changed
+
+**Each store lists only its own kind.**
+
+| | Restaurant | Grocery store |
+|---|---|---|
+| Categories | Premium Dine-in, Everyday deals | Grocery |
+| Dine-in | Yes | No |
+| Mystery boxes | Yes | No (`/vendor/mystery-boxes/new` goes to the dashboard) |
+
+The add and edit product forms show only the store's categories. Files: `api/src/vendorRoutes.js`, `web/public/product-form.js`.
+
+**Only admins change the store type.** The store's account page shows it, and hides the dine-in refund for grocery stores.
+`PUT /vendor/account` ignores `business_type`. Files: `web/public/vendor-account.html`.
+
+`GET /api/session` now also gives `businessType` for a signed-in store.
+
+### Tests
+
+84 tests in `api/test` pass. New ones cover the sign-up choice, the listing rules for each type, and each type's pages.
+
 ## December 30, 2026 (branch `nizar/new-features`)
 
 Built on `main` at `536d7ce`, after the split into `api` and `web`.

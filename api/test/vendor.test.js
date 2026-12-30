@@ -70,7 +70,7 @@ test('a vendor can pause a box but not someone else\'s', async () => {
   assert.equal((await asVendor('PUT', `/vendor/mystery-boxes/${theirs}`, { is_active: false })).status, 404);
 });
 
-test('the mystery box switch and store details are saved', async () => {
+test('the mystery box switch and store details are saved, but not the store type', async () => {
   await asVendor('PUT', '/vendor/mystery-boxes/status', { enabled: false });
   assert.equal((await asVendor('GET', '/vendor/mystery-boxes/status')).data.enabled, false);
   await asVendor('PUT', '/vendor/mystery-boxes/status', { enabled: true });
@@ -81,6 +81,35 @@ test('the mystery box switch and store details are saved', async () => {
   const { vendor: details } = (await asVendor('GET', '/vendor/account/summary')).data.data;
   assert.equal(details.closing_time, '21:30:00');
   assert.equal(Number(details.lng), -97.7431);
+  assert.equal(details.business_type, 'restaurant', 'only admins change the store type');
+});
+
+test('restaurants list meals and dine-in, grocery stores list only groceries and no mystery boxes', async () => {
+  const meal = { name: 'Lasagna', category: 'deals', price: 12, quantity: 3 };
+  const milk = { name: 'Milk', category: 'grocery', brand: 'Hill Farm', price: 5, quantity: 3,
+    expiry_date: new Date(Date.now() + 10 * 24 * h.HOUR).toISOString().slice(0, 10) };
+  assert.match((await asVendor('POST', '/vendor/products', milk)).data.error, /Restaurants can't list groceries/);
+  const { id } = (await asVendor('POST', '/vendor/products', meal)).data.data;
+  assert.match((await asVendor('PUT', `/vendor/products/${id}`, { category: 'grocery' })).data.error, /Restaurants can't list groceries/);
+  assert.equal((await asVendor('POST', '/vendor/mystery-boxes', boxForm(id))).status, 201);
+
+  const grocer = await h.createVendor('Green Basket', 'grocery');
+  const asGrocer = await h.login(grocer.email);
+  assert.equal((await asGrocer('GET', '/api/session')).data.businessType, 'grocery');
+  for (const category of ['deals', 'premium-dine-in', '']) {
+    assert.match((await asGrocer('POST', '/vendor/products', { ...meal, category })).data.error, /only list groceries/);
+  }
+  const groceryId = (await asGrocer('POST', '/vendor/products', milk)).data.data.id;
+  assert.match((await asGrocer('PUT', `/vendor/products/${groceryId}`, { category: 'deals' })).data.error, /only list groceries/);
+  assert.equal((await asGrocer('PUT', `/vendor/products/${groceryId}`, { quantity: 1 })).status, 200);
+  assert.equal((await asGrocer('POST', '/vendor/mystery-boxes', boxForm(groceryId))).status, 403);
+  assert.equal((await asGrocer('PUT', '/vendor/mystery-boxes/status', { enabled: true })).status, 403);
+
+  // Each store gets its own dashboard at the same address.
+  assert.match((await asGrocer('GET', '/vendor/dashboard')).text, /Grocery dashboard/);
+  assert.match((await asVendor('GET', '/vendor/dashboard')).text, /Set up a mystery box/);
+  assert.equal((await asGrocer('GET', '/vendor/mystery-boxes/new')).location, '/vendor/dashboard');
+  assert.equal((await asVendor('GET', '/vendor/mystery-boxes/new')).status, 200);
 });
 
 test('customers cannot use vendor endpoints', async () => {

@@ -70,6 +70,12 @@
             <input type="hidden" id="vendorEmail" name="email">
             <input type="hidden" name="userType" value="vendor">
 
+            <fieldset class="type-choice">
+                <legend>What kind of business is it?</legend>
+                <label><input type="radio" name="businessType" value="restaurant" required> Restaurant</label>
+                <label><input type="radio" name="businessType" value="grocery" required> Grocery store</label>
+            </fieldset>
+
             <div class="form-group">
                 <label for="businessName">Business name</label>
                 <input type="text" id="businessName" name="businessName" required>

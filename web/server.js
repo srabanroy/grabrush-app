@@ -82,12 +82,18 @@ function createWeb(apiUrl) {
     page(`/${name}`, customer, file(`${name}.html`));
   }
 
-  // Vendors
+  // Vendors. Grocery stores get their own dashboard, and no mystery boxes.
+  const forGrocers = { dashboard: 'vendor-grocery-dashboard', 'mystery-boxes/new': null };
   for (const [route, name] of [
     ['dashboard', 'vendor-dashboard'], ['orders-page', 'vendor-orders'], ['products-page', 'vendor-products'],
     ['product-edit', 'vendor-product-edit'], ['account', 'vendor-account'], ['products/new', 'vendor-product-new'],
     ['mystery-boxes/new', 'vendor-mystery-box-new'], ['schedule-offer', 'vendor-schedule-offer'], ['payouts', 'vendor-payouts'], ['insights', 'vendor-insights']
-  ]) page(`/vendor/${route}`, vendor, file(`${name}.html`));
+  ]) {
+    page(`/vendor/${route}`, vendor, (req, res) => {
+      const own = req.who.businessType === 'grocery' && route in forGrocers ? forGrocers[route] : name;
+      return own ? file(`${own}.html`)(req, res) : res.redirect('/vendor/dashboard');
+    });
+  }
 
   // Back office
   page('/admin/login', file('admin-login.html'));

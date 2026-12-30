@@ -48,6 +48,11 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 #message:empty { display: none; }
 .brand + #message:empty + * { margin-top: 0; }
 .check-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-weight: 400; }
+.type-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 0; padding: 0; border: 0; }
+.type-choice legend { margin-bottom: 8px; padding: 0; font-weight: 700; }
+.type-choice label { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 14px; border: 1.5px solid #a9c0b1; border-radius: 12px; cursor: pointer; }
+.type-choice label:has(input:checked) { border-color: var(--pine); background: var(--mint); font-weight: 700; }
+.type-choice input { width: 20px; height: 20px; min-height: 0; accent-color: var(--pine); }
 .register-link, .login-link { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: 15px; }
 .register-link a, .login-link a { font-weight: 700; }
 .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--mint); }
