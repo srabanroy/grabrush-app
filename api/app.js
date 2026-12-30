@@ -1,6 +1,7 @@
 const express = require('express');
 const path = require('path');
 const session = require('express-session');
+const crypto = require('crypto');
 require('dotenv').config();
 const { testConnection, executeQuery, closeConnection } = require('./database');
 const { stripeWebhook } = require('./src/customerRoutes');
@@ -13,6 +14,7 @@ const { currentStaff, can } = require('./src/staff');
 const { guardUploads } = require('./src/uploads');
 const { DatabaseSessionStore } = require('./src/sessionStore');
 const { sessionSecret, trustProxy } = require('./src/config');
+const { wantsJson } = require('./src/authRoutes');
 
 const app = express();
 // Behind a hosting proxy, the visitor's address and HTTPS are only known from what the proxy passes on.
@@ -27,9 +29,19 @@ app.use('/uploads', guardUploads, express.static(path.join(__dirname, 'uploads')
 
 // Session middleware
 const sessionStore = new DatabaseSessionStore();
+const secret = sessionSecret();
+// The app sends its token (a session id) as "Authorization: Bearer <token>". It is turned into the
+// signed cookie express-session reads, so every route, sign-out and the suspension check work as for the web.
+// Same signing as express-session's cookie-signature: "s:" + id + "." + base64 HMAC-SHA256 without padding.
+const signed = id => `s:${id}.${crypto.createHmac('sha256', secret).update(id).digest('base64').replace(/=+$/, '')}`;
+app.use((req, res, next) => {
+  const token = /^Bearer ([\w-]+)$/.exec(req.headers.authorization || '');
+  if (token) req.headers.cookie = `connect.sid=${encodeURIComponent(signed(token[1]))}`;
+  next();
+});
 app.use(session({
   store: sessionStore,
-  secret: sessionSecret(),
+  secret,
   resave: false,
   saveUninitialized: false,
   cookie: { secure: process.env.NODE_ENV === 'production' ? true : 'auto', httpOnly: true, sameSite: 'lax', maxAge: 24 * 60 * 60 * 1000 }
@@ -49,7 +61,9 @@ app.use(async (req, res, next) => {
     const table = req.session.userType === 'vendor' ? 'vendors' : 'users';
     const result = await executeQuery(`SELECT suspended_at FROM ${table} WHERE id = ?`, [req.session.userId]);
     if (!result.success || (result.data.length && !result.data[0].suspended_at)) return next();
-    req.session.destroy(() => res.redirect('/login?error=' + encodeURIComponent('This account is suspended.')));
+    req.session.destroy(() => (wantsJson(req) || req.headers.authorization
+      ? res.status(401).json({ success: false, error: 'This account is suspended.' })
+      : res.redirect('/login?error=' + encodeURIComponent('This account is suspended.'))));
   } catch (error) { next(error); }
 });
 

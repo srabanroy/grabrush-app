@@ -30,8 +30,12 @@ function trustProxy() {
   return Number(value);
 }
 
+// Where the phone app is opened after Stripe Checkout, e.g. its custom scheme or a universal link.
+const appReturnUrl = () => process.env.APP_RETURN_URL || 'grabrush://checkout';
+
 module.exports = {
   baseUrl,
+  appReturnUrl,
   sessionSecret,
   trustProxy,
   // Orders are pickup only, so there is no delivery fee unless one is configured.

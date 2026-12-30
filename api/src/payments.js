@@ -28,7 +28,7 @@ function createStripeProvider(stripe) {
   return {
     name: 'stripe',
     needsPayoutAccount: true,
-    async createPayment({ checkoutId, email, lines, creditCents = 0 }) {
+    async createPayment({ checkoutId, email, lines, creditCents = 0, app = false }) {
       const coupon = creditCents > 0 && await stripe.coupons.create(
         { amount_off: creditCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: 'GrabRush discount' },
         { idempotencyKey: `credit-${checkoutId}` });
@@ -45,8 +45,9 @@ function createStripeProvider(stripe) {
         })),
         ...(coupon ? { discounts: [{ coupon: coupon.id }] } : {}),
         expires_at: Math.floor(Date.now() / 1000) + config.checkoutHoldMinutes * 60,
-        success_url: `${config.baseUrl()}/checkout/return?checkout=${checkoutId}`,
-        cancel_url: `${config.baseUrl()}/cart?payment=cancelled`
+        // An app checkout comes back through our site, which opens the app. The phone's browser need not be signed in.
+        success_url: `${config.baseUrl()}/checkout/return?checkout=${checkoutId}${app ? '&app=1' : ''}`,
+        cancel_url: app ? `${config.baseUrl()}/checkout/return?checkout=${checkoutId}&app=1&payment=cancelled` : `${config.baseUrl()}/cart?payment=cancelled`
       }, { idempotencyKey: `checkout-${checkoutId}` });
       return { ref: session.id, paid: false, redirect: session.url };
     },

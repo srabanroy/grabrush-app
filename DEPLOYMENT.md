@@ -62,6 +62,8 @@ SESSION_SECRET=at-least-32-random-characters
 PUBLIC_URL=https://grabrush.shop
 STRIPE_SECRET_KEY=your-stripe-key
 TRUST_PROXY=1
+# Optional. Where Stripe sends phone-app customers back to after paying. Default: grabrush://checkout
+APP_RETURN_URL=grabrush://checkout
 ```
 
 ### 3. Domain Configuration

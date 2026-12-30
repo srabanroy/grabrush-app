@@ -1,5 +1,5 @@
 const express = require('express');
-const authRoutes = require('../authRoutes');
+const { router: authRoutes } = require('../authRoutes');
 const { router: vendorRoutes } = require('../vendorRoutes');
 const generalRoutes = require('../generalRoutes');
 const { router: customerRoutes } = require('../customerRoutes');

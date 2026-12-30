@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { executeQuery } = require('../database');
 const { photoUpload, removePhoto } = require('./uploads');
-const { currentStaff } = require('./staff');
+const { currentStaff, AdminError } = require('./staff');
+const { deleteAccount } = require('./accounts');
+const { wantsJson } = require('./authRoutes');
 
 const uploadAvatar = photoUpload('avatar', 'avatars', 2);
 
@@ -147,19 +149,34 @@ router.post('/api/favorites/remove', async (req, res) => {
 });
 
 // Upload avatar
-const requireSignIn = (req, res, next) => (req.session.userId ? next() : res.status(401).send('Unauthorized'));
+const requireSignIn = (req, res, next) => (req.session.userId ? next() : res.status(401).json({ success: false, error: 'Unauthorized' }));
+// The web form gets plain text and a redirect, the app gets JSON.
+const fail = (req, res, status, error) => (wantsJson(req) ? res.status(status).json({ success: false, error }) : res.status(status).send(error));
 router.post('/api/profile/avatar', requireSignIn, uploadAvatar, async (req, res) => {
-  if (!req.photoUrl) return res.status(400).send('No file uploaded');
+  if (!req.photoUrl) return fail(req, res, 400, 'No file uploaded');
   // Customers and vendors are numbered separately, so the same id can be two different people.
   const [table, column] = req.session.userType === 'vendor' ? ['vendors', 'logo_url'] : ['users', 'avatar_url'];
   const before = await executeQuery(`SELECT ${column} AS url FROM ${table} WHERE id = ?`, [req.session.userId]);
   const saved = await executeQuery(`UPDATE ${table} SET ${column} = ? WHERE id = ?`, [req.photoUrl, req.session.userId]);
   if (!saved.success) {
     removePhoto(req.photoUrl);
-    return res.status(500).send('Failed to update avatar');
+    return fail(req, res, 500, 'Failed to update avatar');
   }
   if (table === 'users' && before.success && before.data.length) removePhoto(before.data[0].url);
+  if (wantsJson(req)) return res.json({ success: true, url: req.photoUrl });
   res.redirect('/account');
+});
+
+// "Delete my account", which Apple and Google require for apps with sign-up. Staff accounts are not deleted here.
+router.delete('/api/account', requireSignIn, async (req, res, next) => {
+  try {
+    const type = req.session.userType === 'vendor' ? 'vendor' : 'customer';
+    if (!await deleteAccount(type, req.session.userId)) return res.status(404).json({ success: false, error: 'Account not found' });
+    req.session.destroy(() => res.json({ success: true }));
+  } catch (error) {
+    if (error instanceof AdminError) return res.status(error.status).json({ success: false, error: error.message });
+    next(error);
+  }
 });
 
 module.exports = router;
