@@ -21,6 +21,7 @@
       <a href="/vendor-profile?id=${store.id}">
         ${store.logo ? `<img class="store-logo" src="${GR.image(store.logo)}" alt="" loading="lazy">` : `<span class="store-logo initial" aria-hidden="true">${esc(store.name.charAt(0).toUpperCase())}</span>`}
         <strong>${esc(store.name)}</strong>
+        ${GR.starsHtml(store.rating)}
         <span class="store-status ${store.boxesLeft > 0 ? 'open' : ''}">${status}</span>
         <span class="store-distance-home">${store.distance !== null ? `${store.distance.toFixed(1)} mi away` : esc(store.address || '')}</span>
       </a>

@@ -11,6 +11,7 @@
   <div class="app-container">
     <header class="app-header"><div class="header-top"><div>
       <h1 class="store-title" id="vendorName">Store</h1>
+      <p class="vendor-meta store-rating" id="vendorRating" hidden></p>
       <p class="vendor-meta" id="vendorLocation"></p>
       <p class="vendor-meta" id="vendorContact"></p>
     </div></div></header>
@@ -35,6 +36,12 @@
         }
         const { store, boxes, products } = await GR.request(`/api/stores/${encodeURIComponent(id)}`);
         document.getElementById('vendorName').textContent = store.name;
+        const rating = document.getElementById('vendorRating');
+        rating.hidden = !store.rating;
+        if (store.rating) {
+          const parts = [['Pickup', store.rating.pickup], ['Service', store.rating.service], ['Quality', store.rating.quality], ['Quantity', store.rating.quantity]];
+          rating.innerHTML = `<strong>★ ${store.rating.average.toFixed(1)}</strong> from ${store.rating.count} rated orders<br>${parts.filter(([, v]) => v).map(([label, v]) => `${label} ${v.toFixed(1)}`).join(' · ')}`;
+        }
         document.getElementById('vendorLocation').textContent = store.address || '';
         document.getElementById('vendorContact').textContent = [store.contact, store.closingTime && `Closes at ${GR.clock(store.closingTime)}`].filter(Boolean).join(' · ');
         if (quiet && root.querySelector('details[open]')) return;

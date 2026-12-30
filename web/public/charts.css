@@ -1,0 +1,15 @@
+/* Bars for the vendor's insights and the back office. The markup comes from GR.dayChart and GR.barList. */
+.day-chart { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 170px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+.day-chart > div { flex: 1; display: flex; align-items: flex-end; justify-content: center; height: 100%; min-width: 0; }
+.day-chart i { display: block; width: 100%; max-width: 34px; border-radius: 4px 4px 0 0; background: var(--leaf); }
+.day-chart > div:hover, .day-chart > .picked { background: var(--mint); }
+.day-labels { display: flex; justify-content: space-between; padding-top: 6px; font-size: 14px; color: var(--muted); }
+.day-detail { min-height: 24px; font-weight: 700; }
+.bar-list { display: grid; gap: 12px; margin-top: 12px; }
+.bar-list > div > span { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; font-weight: 600; }
+.bar-list i { display: block; height: 10px; margin-top: 4px; border-radius: 0 4px 4px 0; background: var(--leaf); }
+.day-table { margin-top: 12px; }
+.day-table summary { font-weight: 700; color: var(--leaf); cursor: pointer; }
+.day-table table { width: 100%; margin-top: 8px; border-collapse: collapse; font-size: 15px; }
+.day-table :is(th, td) { padding: 6px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.day-table :is(th, td):not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }

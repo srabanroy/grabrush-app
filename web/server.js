@@ -74,10 +74,11 @@ function createWeb(apiUrl) {
   page('/vendor-profile', signedIn, file('vendor-profile.html'));
   page('/support', signedIn, file('support.html'));
   page('/account', signedIn, (req, res) => res.send(accountPage(req.who)));
+  page('/profile', signedIn, (req, res) => res.redirect('/account'));
   page('/welcome', signedIn, (req, res) => (req.who.userType === 'vendor' ? res.redirect('/vendor/dashboard') : res.send(welcomePage(req.who))));
 
   // Customers
-  for (const name of ['mystery-box', 'cart', 'my-orders', 'order-confirmation', 'rewards', 'location', 'profile', 'favorites']) {
+  for (const name of ['mystery-box', 'cart', 'my-orders', 'order-confirmation', 'rewards', 'location', 'favorites']) {
     page(`/${name}`, customer, file(`${name}.html`));
   }
 
@@ -85,7 +86,7 @@ function createWeb(apiUrl) {
   for (const [route, name] of [
     ['dashboard', 'vendor-dashboard'], ['orders-page', 'vendor-orders'], ['products-page', 'vendor-products'],
     ['product-edit', 'vendor-product-edit'], ['account', 'vendor-account'], ['products/new', 'vendor-product-new'],
-    ['mystery-boxes/new', 'vendor-mystery-box-new'], ['schedule-offer', 'vendor-schedule-offer']
+    ['mystery-boxes/new', 'vendor-mystery-box-new'], ['schedule-offer', 'vendor-schedule-offer'], ['payouts', 'vendor-payouts'], ['insights', 'vendor-insights']
   ]) page(`/vendor/${route}`, vendor, file(`${name}.html`));
 
   // Back office

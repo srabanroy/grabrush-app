@@ -3,6 +3,7 @@
 // The hosted demo (demo/Dockerfile) sets DEMO_HOSTED=1 and brings its own passwords.
 //   npm run demo             start, adding the sample stores if they are missing
 //   npm run demo -- --reset  start again from fresh sample data
+require('dotenv').config();
 const mysql = require('mysql2/promise');
 const bcrypt = require('bcryptjs');
 
@@ -92,6 +93,17 @@ async function addSampleData(pool) {
   await box(bakery, loaf, 'Bakery box', "A surprise mix of today's freshly baked goods.", 7.99, 20, 3, 24, 26);
   await box(kitchen, ribeye, 'Dinner for two', "A chef's selection of today's meals, enough for two people.", 15, 38, 6, 1, 2);
 
+  // Rated orders from the past week, so Mia's Kitchen shows an average. The other stores are still below the minimum.
+  for (const [i, [item, stars]] of [['Shoyu ramen', [5, 5, 4]], ['Ribeye dinner', [5, 4, 4]], ['Sushi set for one', [4, 5, 5]],
+    ['Shoyu ramen', [5, 5, 5]], ['Margherita pizza', [3, 4, 5]], ['Ribeye dinner', [5, 5, null]]].entries()) {
+    const at = inHours(-24 * (i + 1) - [1, 4, 4, 1, 6, 4][i]);
+    const [order] = await pool.query(
+      `INSERT INTO orders (vendor_id, order_type, price, quantity, item_name, dine_in, status, pickup_start_time, pickup_end_time, created_at)
+       VALUES (?, 'product', 20, 1, ?, TRUE, 'completed', ?, ?, ?)`, [kitchen, item, at, at, at]);
+    await pool.query('INSERT INTO ratings (order_id, vendor_id, service_stars, quality_stars, quantity_stars, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [order.insertId, kitchen, ...stars, at]);
+  }
+
   // Two days of finished orders and a question, so the back office has something to show.
   const { placeOrder } = require('../src/orders');
   const { openThread } = require('../src/support');
@@ -99,7 +111,7 @@ async function addSampleData(pool) {
   const [boxes] = await pool.query('SELECT id FROM mystery_boxes ORDER BY id');
   await pool.query('UPDATE users SET cart = ? WHERE id = ?', [JSON.stringify(boxes.map(b => ({ type: 'mystery_box', id: b.id, quantity: 1 }))), customer.id]);
   await placeOrder(customer.id, { acceptedLatePolicy: true });
-  await pool.query("UPDATE orders SET status = 'completed', pickup_start_time = UTC_TIMESTAMP() - INTERVAL 50 HOUR, pickup_end_time = UTC_TIMESTAMP() - INTERVAL 48 HOUR");
+  await pool.query("UPDATE orders SET status = 'completed', pickup_start_time = UTC_TIMESTAMP() - INTERVAL 50 HOUR, pickup_end_time = UTC_TIMESTAMP() - INTERVAL 48 HOUR WHERE checkout_id IS NOT NULL");
   await openThread({ contactType: 'customer', contactId: customer.id, email: customer.email, author: customer.name, tag: 'Order', subject: 'Can I pick up a little early?', body: 'Is the bakery box ready before the pickup window opens?' });
 }
 

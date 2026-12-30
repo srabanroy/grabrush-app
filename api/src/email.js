@@ -69,7 +69,7 @@ async function sendOrderConfirmation(checkout) {
     <h3 style="margin:16px 0 4px">Order #${o.id}: ${o.quantity} x ${escapeHtml(o.name)}</h3>
     <p style="margin:0">${escapeHtml(o.vendorName)}<br>${escapeHtml(o.pickupLocation)}<br>
     ${o.dineIn ? 'Dine in' : 'Pick up'}: <strong>${escapeHtml(formatWindow(o.pickupStart, o.pickupEnd, checkout.timeZone))}</strong><br>
-    $${o.price.toFixed(2)}</p>`).join('');
+    $${o.price.toFixed(2)}${o.serviceCharge > 0 ? `, including a $${o.serviceCharge.toFixed(2)} service charge` : ''}</p>`).join('');
   await send(checkout.email, 'Your GrabRush order is confirmed', `
     <h2>Order confirmed</h2><p>Show the order number at the counter.</p>${orders}
     <p>${checkout.credit ? `GrabRush credit used: $${checkout.credit.toFixed(2)}<br>` : ''}Total paid: <strong>$${checkout.total.toFixed(2)}</strong></p>
@@ -105,7 +105,7 @@ async function sendInvoice(email, s) {
   const row = (label, amount) => `<tr><td>${label}</td><td align="right">$${amount.toFixed(2)}</td></tr>`;
   await send(email, `GrabRush payout of $${s.payout.toFixed(2)} for ${s.periodDate}`, `
     <h2>Invoice ${s.id}: ${escapeHtml(s.vendorName)}</h2>
-    <table cellpadding="4">${row('Sales', s.sales)}${row('Refunds', -s.refunds)}${row(`GrabRush commission (${s.commissionPercent}%)`, -s.commission)}${row('<strong>Payout</strong>', s.payout)}</table>
+    <table cellpadding="4">${row('Sales', s.sales)}${row('Refunds', -s.refunds)}${row(`GrabRush commission (${s.commissionPercent}%${s.commissionMinimum > 0 ? `, at least $${s.commissionMinimum.toFixed(2)} per order` : ''})`, -s.commission)}${row('<strong>Payout</strong>', s.payout)}</table>
     <p>${s.lines.length} entries. <a href="${config.baseUrl()}/vendor/payouts">See the details</a></p>`);
 }
 

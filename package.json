@@ -9,6 +9,7 @@
     "dev:web": "npm run dev -w web",
     "create-admin": "npm run create-admin -w api --",
     "demo": "npm run demo -w api --",
+    "demo:watch": "npm run demo:watch -w api --",
     "test": "npm test -w api"
   }
 }

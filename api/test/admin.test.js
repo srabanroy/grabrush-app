@@ -207,7 +207,7 @@ test('Stripe payouts need a connected account and never send twice', async () =>
   assert.equal((await settlements.getSettlement(id)).status, 'held');
   await h.pool.query("UPDATE vendors SET payout_account = 'acct_1'");
   await asAdmin('POST', `/settlements/${id}/retry`, {});
-  assert.deepEqual([transfers.length, transfers[0].amount, transfers[0].destination], [1, 1000, 'acct_1']);
+  assert.deepEqual([transfers.length, transfers[0].amount, transfers[0].destination], [1, 900, 'acct_1']);
   await payments.getProvider().payout({ account: 'acct_1', amountCents: 1000, settlementId: id });
   assert.equal(transfers.length, 1);
 });
@@ -325,4 +325,95 @@ test('customer records combine orders, emails, messages, notes and tags', async 
   for (const kind of ['order', 'email', 'message', 'call']) assert.ok(timeline.some(t => t.kind === kind), kind);
   assert.equal((await asSupport('GET', '/contacts?tag=VIP')).data.contacts.length, 1);
   assert.match((await asAdmin('GET', '/contacts.csv?type=customer')).text, /Austin; VIP/);
+});
+
+test('the dashboard adds up sales, income and orders, and hides money from support', async () => {
+  const { adminInsights } = require('../src/insights');
+  await h.pool.query('UPDATE vendors SET commission_percent = 10 WHERE id = ?', [vendor.id]);
+  await credits.grant(h.pool, customer.id, 200, 'Test', new Date(Date.now() + 24 * h.HOUR));
+  const first = await buy(customer.id, { price: 10 });
+  await buy(customer.id, { price: 30 });
+  const cancelled = await buy(customer.id, { price: 50 });
+  await orders.cancelOrder(customer.id, cancelled.id);
+  await h.pool.query("UPDATE orders SET status = 'completed' WHERE id = ?", [first.id]);
+  await h.pool.query('INSERT INTO ratings (order_id, vendor_id, quality_stars, created_at) VALUES (?, ?, 2, ?)', [first.id, vendor.id, new Date()]);
+
+  const { insights } = (await asAdmin('GET', '/insights?days=7')).data;
+  assert.deepEqual([insights.sales, insights.orders, insights.averageOrder, insights.buyers, insights.returningBuyers], [40, 2, 20, 1, 1]);
+  // Two $1 platform fees, the third came back. 10% of $40, less the $2 credit.
+  assert.deepEqual(insights.income, { fees: 2, commission: 4, credit: 2, total: 4 });
+  assert.deepEqual(insights.outcomes, { done: 1, waiting: 1, missed: 0, notServed: 0, cancelled: 1 });
+  assert.deepEqual(insights.topStores, [{ id: vendor.id, name: 'Corner Bakery', orders: 2, sales: 40, rating: 2 }]);
+  assert.equal(insights.byDay.length, 7);
+  assert.deepEqual(insights.byDay.at(-1), { date: today(), sales: 40, orders: 2 });
+  assert.deepEqual(insights.lowRated, [], 'one rating is too few to judge');
+
+  const seen = (await asSupport('GET', '/insights?days=7')).data.insights;
+  assert.equal(seen.orders, 2);
+  for (const field of ['sales', 'salesBefore', 'averageOrder', 'income', 'byDay', 'failedRefunds']) assert.equal(field in seen, false, field);
+  assert.equal('sales' in seen.topStores[0], false);
+
+  await h.pool.query('UPDATE orders SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?', [first.id]);
+  const later = await adminInsights(7, { withMoney: true });
+  assert.deepEqual([later.sales, later.salesBefore, later.orders, later.ordersBefore], [30, 10, 1, 1]);
+});
+
+test('commission is 5% of each order or $1, whichever is more, and never more than the order', async () => {
+  const { commissionRule, orderCommission } = require('../src/commission');
+  const standard = await commissionRule({ commission_percent: null });
+  assert.deepEqual(standard, { percent: 5, minimum: 1 });
+  //            order: $50     $20.20 $20    $5     60c   refunded
+  assert.deepEqual([5000, 2020, 2000, 500, 60, 0].map(net => orderCommission(net, standard)), [250, 101, 100, 100, 60, 0]);
+  assert.deepEqual(await commissionRule({ commission_percent: '8.00' }), { percent: 8, minimum: 1 });
+  assert.deepEqual(await commissionRule({ commission_percent: '0.00' }), { percent: 0, minimum: 0 });
+
+  // Two orders in one day: $1 on the $5 one and $2.50 on the $50 one, not 5% of $55.
+  for (const price of [5, 50]) await pickedUp((await buy(customer.id, { price })).id);
+  const cancelled = await buy(customer.id, { price: 30 });
+  await orders.cancelOrder(customer.id, cancelled.id);
+  await pickedUp(cancelled.id);
+  await h.pool.query("UPDATE orders SET status = 'cancelled' WHERE id = ?", [cancelled.id]);
+  const [id] = await settlements.createSettlements(yesterday());
+  const invoice = await settlements.getSettlement(id);
+  assert.deepEqual([invoice.commission, invoice.payout, invoice.commissionPercent, invoice.commissionMinimum], [3.5, 51.5, 5, 1]);
+  assert.equal((await asAdmin('GET', '/insights')).data.insights.income.commission, 3.5);
+  await signIn();
+  assert.equal((await asVendor('GET', '/vendor/insights/data')).data.earned, 51.5);
+  assert.equal((await asVendor('GET', '/vendor/account/summary')).data.data.stats.monthlyPayout, 51.5);
+
+  assert.equal((await asAdmin('PUT', '/commission', { percent: 6, minimum: 101 })).status, 400);
+  const changed = (await asAdmin('PUT', '/commission', { percent: 6, minimum: 2 })).data;
+  assert.deepEqual([changed.percent, changed.minimum], [6, 2]);
+  const { commissionPercent, commissionMinimum } = (await asAdmin('GET', '/settlements')).data;
+  assert.deepEqual([commissionPercent, commissionMinimum], [6, 2]);
+  assert.equal((await settlements.getSettlement(id)).commission, 3.5, 'an earlier payout keeps its terms');
+});
+
+test('each store pays one commission per checkout, even when items are settled on different days or refunded late', async () => {
+  const other = await h.createVendor('Other');
+  const boxes = [await h.createBox(vendor.id, { price: 3 }), await h.createBox(vendor.id, { price: 4 }), await h.createBox(vendor.id, { price: 23 }), await h.createBox(other.id, { price: 6 })];
+  await h.pool.query('UPDATE users SET cart = ? WHERE id = ?', [JSON.stringify(boxes.map(id => ({ type: 'mystery_box', id, quantity: 1 }))), customer.id]);
+  const { checkoutId } = await orders.placeOrder(customer.id, { acceptedLatePolicy: true });
+  const [items] = await h.pool.query('SELECT id, mystery_box_id FROM orders WHERE checkout_id = ?', [checkoutId]);
+  const orderOf = box => items.find(i => i.mystery_box_id === box).id;
+  // $1.50 on the $30 from one store, and $1 on the $6 from the other.
+  assert.equal((await asAdmin('GET', '/insights')).data.insights.income.commission, 2.5);
+
+  // Settles the day, then moves those payouts back so the next step gets a payout of its own.
+  const settle = async () => {
+    const ids = await settlements.createSettlements(yesterday());
+    const made = await Promise.all(ids.map(id => settlements.getSettlement(id)));
+    await h.pool.query('UPDATE settlements SET period_date = period_date - INTERVAL 1 DAY ORDER BY period_date');
+    return made.map(s => [s.vendorId, s.sales, s.refunds, s.commission, s.payout]).sort((a, b) => a[0] - b[0]);
+  };
+  for (const box of [boxes[0], boxes[1], boxes[3]]) await pickedUp(orderOf(box));
+  assert.deepEqual(await settle(), [[vendor.id, 7, 0, 1, 6], [other.id, 6, 0, 1, 5]]);
+  await pickedUp(orderOf(boxes[2]));
+  assert.deepEqual(await settle(), [[vendor.id, 23, 0, 0.5, 22.5]], 'the minimum is not charged again');
+
+  // The $23 item is refunded after it was paid out: 50 cents of commission comes back.
+  await h.pool.query(`INSERT INTO transactions (kind, checkout_id, order_id, user_id, vendor_id, order_type, description, amount, provider, created_at)
+    SELECT 'refund', checkout_id, id, user_id, vendor_id, 'mystery_box', 'Refund', -23, 'demo', UTC_TIMESTAMP() FROM orders WHERE id = ?`, [orderOf(boxes[2])]);
+  await pickedUp((await buy(customer.id, { price: 40 })).id);
+  assert.deepEqual(await settle(), [[vendor.id, 40, 23, 1.5, 15.5]]);
 });

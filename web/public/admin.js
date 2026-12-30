@@ -74,16 +74,49 @@
 
   /* ---------- Pages ---------- */
 
-  async function overview() {
-    const data = await call('/overview');
+  // "Up 25% on the 7 days before", or nothing to compare with.
+  function trend(now, was, days) {
+    const period = days === 1 ? 'this time yesterday' : `the ${days} days before`;
+    if (!was) return now ? `none in ${period}` : '';
+    const change = Math.round((now - was) / was * 100);
+    return change === 0 ? `same as ${period}` : `${change > 0 ? '▲' : '▼'} ${Math.abs(change)}% on ${period}`;
+  }
+
+  async function overview(params) {
+    const days = [1, 30].includes(Number(params.days)) ? Number(params.days) : 7;
+    const [data, { insights: i }] = await Promise.all([call('/overview'), call(`/insights?days=${days}`)]);
     const reply = data.inbox.medianFirstReplyMinutes;
-    main.innerHTML = head('Overview')
-      + numbers([['orders today', data.ordersToday], 'salesToday' in data && ['sales today', money(data.salesToday)], ['customers', data.customers], ['vendors', data.vendors]])
-      + `<div class="panel"><h2>Needs attention</h2>
-        <p><a href="#inbox?status=open">${plural(data.inbox.needReply, 'conversation')} waiting for a reply</a></p>
-        ${data.storesWaiting ? `<p><a href="#contacts?type=vendor">${plural(data.storesWaiting, 'store')} waiting for approval</a></p>` : ''}
-        ${'payoutsWaiting' in data ? `<p><a href="#payouts">${plural(data.payoutsWaiting, 'payout')} failed or on hold</a></p>` : ''}
-        <p class="muted">Typical time to a first reply, last 30 days: ${reply === null ? 'no replies yet' : GR.duration(reply * 60000)}</p></div>`;
+    const seesMoney = 'sales' in i;
+    const stat = (label, value, note = '') => `<div class="panel stat"><span>${label}</span><b>${value}</b><small>${note}</small></div>`;
+    const urgent = [
+      data.inbox.needReply && `<a href="#inbox?status=open">${plural(data.inbox.needReply, 'conversation')} waiting for a reply</a>`,
+      data.storesWaiting && `<a href="#contacts?type=vendor">${plural(data.storesWaiting, 'store')} waiting for approval</a>`,
+      data.payoutsWaiting && `<a href="#payouts">${plural(data.payoutsWaiting, 'payout')} failed or on hold</a>`,
+      i.failedRefunds && `<span>${plural(i.failedRefunds, 'refund')} failed. We retry them every minute.</span>`,
+      ...i.lowRated.map(s => `<a href="#contacts/vendor/${s.id}">${esc(s.name)} is rated ${s.average.toFixed(1)} from ${plural(s.count, 'order')}</a>`)
+    ].filter(Boolean);
+    const total = Object.values(i.outcomes).reduce((a, b) => a + b, 0);
+    const outcomes = [['Picked up or served', 'done'], ['Still to come', 'waiting'], ['Pickup missed', 'missed'], ['Dine-in not served', 'notServed'], ['Cancelled', 'cancelled']]
+      .map(([name, key]) => ({ name, value: i.outcomes[key], text: `${i.outcomes[key]} (${Math.round(i.outcomes[key] / total * 100)}%)` })).filter(o => o.value);
+
+    main.innerHTML = head('Dashboard', [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']].map(([n, label]) =>
+      `<a class="btn ${n === days ? 'main' : ''}" ${n === days ? 'aria-current="true"' : ''} href="#overview?days=${n}">${label}</a>`).join(''))
+      + `<div class="panel"><h2>Needs attention</h2>${urgent.length ? `<ul class="todo">${urgent.map(u => `<li>${u}</li>`).join('')}</ul>` : '<p>Nothing right now.</p>'}
+        <p class="muted">Typical time to a first reply, last 30 days: ${reply === null ? 'no replies yet' : GR.duration(reply * 60000)}</p></div>
+      <div class="stats">
+        ${seesMoney ? stat('Sales, after refunds', money(i.sales), trend(i.sales, i.salesBefore, days)) + stat('GrabRush income', signed(i.income.total), 'before Stripe\'s fees') : ''}
+        ${stat('Orders', i.orders, trend(i.orders, i.ordersBefore, days))}
+        ${seesMoney ? stat('Average order', money(i.averageOrder)) : ''}
+        ${stat('New customers', i.newCustomers, trend(i.newCustomers, i.newCustomersBefore, days))}
+        ${stat('Customers who ordered', i.buyers, i.buyers ? `${i.returningBuyers} ordered more than once` : '')}
+      </div>`
+      + (seesMoney && days > 1 ? `<div class="panel"><h2>Sales by day</h2>${GR.dayChart(i.byDay)}</div>` : '')
+      + `<div class="two"><div><h2>Top stores</h2>${table(['Store', '#Orders', ...(seesMoney ? ['#Sales'] : []), '#Rating'], i.topStores.map(s => [
+        td(`<a href="#contacts/vendor/${s.id}">${esc(s.name)}</a>`), td(s.orders, 'num'), ...(seesMoney ? [td(money(s.sales), 'num')] : []), td(s.rating ? `★ ${s.rating.toFixed(1)}` : '', 'num')]), 'No orders in this period yet')}
+        <p class="muted" style="margin:8px 0 18px">${i.activeStores} of ${plural(data.vendors, 'store')} had orders. ${plural(data.customers, 'customer')} in total.</p></div>
+        <div>${seesMoney ? `<div class="panel"><h2>GrabRush income</h2><dl class="money-list"><dt>Platform and delivery fees</dt><dd>${signed(i.income.fees)}</dd><dt>Commission</dt><dd>${signed(i.income.commission)}</dd>
+          <dt>Credit customers used</dt><dd>${i.income.credit ? signed(-i.income.credit) : money(0)}</dd><dt><b>Total</b></dt><dd><b>${signed(i.income.total)}</b></dd></dl><p class="muted">Commission uses today's rates.</p></div>` : ''}
+        <div class="panel"><h2>What happened to orders</h2>${total ? GR.barList(outcomes) : '<p class="muted">No orders in this period yet</p>'}</div></div></div>`;
   }
 
   const contactFields = (type, c = {}) => [
@@ -93,7 +126,7 @@
     ...(type === 'vendor' ? [
       { name: 'location', label: 'Address', value: c.location },
       { name: 'businessType', label: 'Type of business', value: c.businessType, options: [['restaurant', 'Restaurant'], ['grocery', 'Grocery store']] },
-      { name: 'commissionPercent', label: 'Commission (%)', type: 'number', value: c.commissionPercent ?? '', required: false, attributes: 'min="0" max="100" step="0.01"', hint: 'Leave empty to use the standard rate' },
+      { name: 'commissionPercent', label: 'Commission (%)', type: 'number', value: c.commissionPercent ?? '', required: false, attributes: 'min="0" max="100" step="0.01"', hint: 'Leave empty to use the standard rate. The minimum per order still applies, unless you enter 0.' },
       { name: 'payoutAccount', label: 'Stripe account ID for payouts', value: c.payoutAccount, required: false, hint: 'Starts with acct_' }
     ] : [
       { name: 'street', label: 'Street', value: c.street, required: false },
@@ -133,7 +166,7 @@
     const deleted = c.email.endsWith('@deleted.invalid');
     const rows = [['Email', esc(c.email)], ['Phone', esc(c.phone)], ['Address', esc(type === 'vendor' ? c.location : [c.street, c.city, c.zip].filter(Boolean).join(', '))], ['Joined', when(c.createdAt)],
       type === 'customer' && ['Credit', money(c.credit)],
-      'commissionPercent' in c && ['Commission', c.commissionPercent === null ? `${c.defaultCommission}% (standard)` : `${c.commissionPercent}%`],
+      'commissionPercent' in c && ['Commission', c.commissionPercent === null ? `${GR.commissionText(c.defaultCommission, c.commissionMinimum)} (standard)` : GR.commissionText(c.commissionPercent, c.commissionMinimum)],
       'payoutAccount' in c && ['Payout account', esc(c.payoutAccount) || 'Not set']].filter(Boolean);
     main.innerHTML = `<p class="no-print"><a href="#contacts">All customers and vendors</a></p>`
       + head(`${esc(c.name || c.email)} ${c.suspended ? pill('suspended', deleted ? 'deleted' : 'suspended') : c.approved === false ? pill('pending', 'needs approval') : ''}`, `${can('accounts.manage') && !deleted ? `
@@ -230,18 +263,19 @@
   }
 
   async function payouts(params) {
-    const { settlements, commissionPercent } = await call(`/settlements${query(params)}`);
+    const { settlements, commissionPercent, commissionMinimum } = await call(`/settlements${query(params)}`);
     main.innerHTML = head('Vendor payouts', '<button class="btn" data-commission>Change commission</button><button class="btn" data-run>Run now</button>')
-      + `<p class="muted" style="margin-bottom:16px">Each day's finished orders are paid out after 2 AM. Standard commission: ${commissionPercent}%. A vendor's own rate, set on their record, comes first.</p>`
+      + `<p class="muted" style="margin-bottom:16px">Each day's finished orders are paid out after 2 AM. Standard commission: ${GR.commissionText(commissionPercent, commissionMinimum)}. A vendor's own rate, set on their record, comes first.</p>`
       + filters('payouts', `<label>Status<select name="status">${options([['', 'All'], ...['pending', 'processing', 'paid', 'failed', 'held'].map(s => [s, s[0].toUpperCase() + s.slice(1)])], params.status)}</select></label>`)
       + table(['Day', 'Vendor', '#Sales', '#Refunds', '#Commission', '#Payout', 'Status'], settlements.map(s => [
         td(`<a href="#payouts/${s.id}">${GR.shortDate(s.periodDate)}</a>`), td(esc(s.vendorName)), td(money(s.sales), 'num'), td(money(s.refunds), 'num'), td(money(s.commission), 'num'), td(money(s.payout), 'num'),
         td(pill(s.status) + (s.error ? `<br><span class="muted">${esc(s.error)}</span>` : ''))
       ]), 'No payouts yet.');
     on('[data-commission]', () => ask({
-      title: 'Standard commission', text: 'GrabRush keeps this share of vendor sales. It applies to every payout created from now on, except for vendors with their own rate.',
-      fields: [{ name: 'percent', label: 'Commission (%)', type: 'number', value: commissionPercent, attributes: 'min="0" max="100" step="0.01"' }],
-      run: async v => { const { percent } = await call('/commission', 'PUT', v); toast(`Commission is now ${percent}%`); render(); }
+      title: 'Standard commission', text: 'GrabRush keeps the percentage or the minimum, whichever is more, from each store\'s part of a customer\'s order. It applies to every payout created from now on. Vendors with their own rate keep it.',
+      fields: [{ name: 'percent', label: 'Commission (%)', type: 'number', value: commissionPercent, attributes: 'min="0" max="100" step="0.01"' },
+        { name: 'minimum', label: 'Minimum per order ($)', type: 'number', value: commissionMinimum, attributes: 'min="0" max="100" step="0.01"' }],
+      run: async v => { const { percent, minimum } = await call('/commission', 'PUT', v); toast(`Commission is now ${GR.commissionText(percent, minimum)}`); render(); }
     }));
     on('[data-run]', () => ask({
       title: 'Run payouts now?', text: 'This settles finished orders up to yesterday and sends the payouts that are due.', button: 'Run payouts',
@@ -257,7 +291,7 @@
       + (s.error ? `<p class="problem">${esc(s.error)}</p>` : '')
       + `<section class="panel"><h2>${esc(s.vendorName)}</h2><p class="muted">${esc(s.address)}</p><p>Orders finished by ${GR.shortDate(s.periodDate)}${s.paidAt ? `. Paid ${when(s.paidAt)}${s.payoutRef ? `, reference ${esc(s.payoutRef)}` : ''}` : ''}</p></section>`
       + table(['Order', 'Item', '#Amount'], [...s.lines.map(l => [td(`#${l.orderId}`), td(`${esc(l.description)}${l.kind === 'refund' ? ' (refund)' : ''}`), td(signed(l.amount), 'num')]),
-        [td(''), td(`Commission (${s.commissionPercent}%)`), td(signed(-s.commission), 'num')], [td(''), td('<strong>Payout</strong>'), td(`<strong>${money(s.payout)}</strong>`, 'num')]])
+        [td(''), td(`Commission (${GR.commissionText(s.commissionPercent, s.commissionMinimum)})`), td(signed(-s.commission), 'num')], [td(''), td('<strong>Payout</strong>'), td(`<strong>${money(s.payout)}</strong>`, 'num')]])
       + `<section class="panel no-print" style="margin-top:18px"><h2>What happened</h2><ol class="timeline">${s.events.map(e => `<li><strong>${words(e.event)}</strong> <span class="muted">${when(e.at)}${e.staff ? ` by ${esc(e.staff)}` : ''}</span><p>${esc(e.message)}</p></li>`).join('')}</ol></section>`;
     const forms = {
       retry: { title: `Pay ${money(s.payout)} to ${s.vendorName}?`, button: 'Pay now' },
@@ -327,7 +361,7 @@
   }
 
   const PAGES = {
-    overview: ['Overview', 'dashboard', overview], contacts: ['Customers and vendors', 'accounts.view', contacts, contact], inbox: ['Inbox', 'inbox', inbox, thread], ledger: ['Ledger', 'ledger', ledger],
+    overview: ['Dashboard', 'dashboard', overview], contacts: ['Customers and vendors', 'accounts.view', contacts, contact], inbox: ['Inbox', 'inbox', inbox, thread], ledger: ['Ledger', 'ledger', ledger],
     payouts: ['Payouts', 'settlements', payouts, payout], rewards: ['Referrals and codes', 'rewards', rewards], team: ['Team', 'staff', staff], activity: ['Activity log', 'audit', activity]
   };
 

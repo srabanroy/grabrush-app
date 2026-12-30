@@ -42,11 +42,14 @@
       const details = o.order_type==='mystery_box' ? (o.mystery_box_product_names || 'Surprise selection') : (o.description || o.item_title || '');
       const when = pickupWindow(o.pickup_start_time, o.pickup_end_time);
       const status = o.status === 'in_progress' ? 'New' : o.status === 'unfulfilled' ? `Not served, ${GR.money(o.refund_amount)} refunded` : o.status[0].toUpperCase() + o.status.slice(1);
+      const rating = GR.ratingText({ pickup: o.pickup_stars, service: o.service_stars, quality: o.quality_stars, quantity: o.quantity_stars });
       div.innerHTML = `<div class="order-left">
           <div class="order-type">${type}, order #${o.id}</div>
           <div class="order-title">${o.quantity} × ${GR.esc(o.item_title || type)}</div>
           <div class="order-details">${GR.esc(details)}</div>
           ${when ? `<div class="order-pickup">${o.dine_in ? 'Dine in' : 'Pickup'}: ${when}</div>` : ''}
+          ${o.picked_up_at ? `<div class="order-proof">Customer confirmed pickup: ${GR.day(o.picked_up_at)}, ${GR.time(o.picked_up_at)}</div>` : ''}
+          ${rating ? `<div class="order-pickup">Rating: ${rating}</div>` : ''}
         </div>
         <div class="order-right">
           <div class="order-price">${GR.money(o.price)}</div>

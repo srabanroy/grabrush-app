@@ -38,7 +38,9 @@ module.exports = {
   deliveryFeeCents: cents(process.env.DELIVERY_FEE, 0),
   platformFeeCents: cents(process.env.PLATFORM_FEE, 100),
   // GrabRush's share of vendor sales, unless the vendor has its own rate.
-  commissionPercent: Math.min(Math.max(Number(process.env.COMMISSION_PERCENT) || 0, 0), 100),
+  commissionPercent: Math.min(Math.max(Number(process.env.COMMISSION_PERCENT ?? 5) || 0, 0), 100),
+  // The least GrabRush keeps from each order, in dollars.
+  commissionMinimum: Math.max(Number(process.env.COMMISSION_MINIMUM ?? 1) || 0, 0),
   cancelHoursBeforePickup: 3,
   // Items without a pickup window must be collected within this many hours.
   defaultPickupHours: 24,
@@ -50,6 +52,12 @@ module.exports = {
   // Dine-in orders the store never marks as served are partly refunded this long after dine-in ends.
   dineInGraceMinutes: 30,
   minDineInRefundPercent: 10,
+  // Every dine-in item carries at least this service charge. Stores can set more.
+  minServicePercent: 10,
+  // A store's average shows to customers once this many orders are rated, so one order can't define it.
+  minRatingsShown: 5,
+  // Stores averaging under this are listed on the admin dashboard.
+  lowRating: 3.5,
   lowStockThreshold: 2,
   // How long stock stays reserved for an unpaid checkout. Stripe's minimum is 30 minutes.
   checkoutHoldMinutes: 31,

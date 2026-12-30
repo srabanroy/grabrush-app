@@ -16,42 +16,6 @@ router.get('/api/session', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
-// Profile data (favorites + recent orders + weekly spend)
-router.get('/api/profile-data', async (req, res) => {
-  if (!req.session.userId || req.session.userType !== 'customer') {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
-  }
-  try {
-    const userId = req.session.userId;
-    const userResult = await executeQuery('SELECT name, favorites FROM users WHERE id = ?', [userId]);
-    const favorites = userResult.success && userResult.data.length && userResult.data[0].favorites
-      ? JSON.parse(userResult.data[0].favorites)
-      : [];
-
-    const ordersResult = await executeQuery(
-      "SELECT id, price, created_at, status FROM orders WHERE user_id = ? AND status IN ('in_progress','ready','completed') ORDER BY created_at DESC LIMIT 5",
-      [userId]
-    );
-    const orders = ordersResult.success ? ordersResult.data : [];
-
-    const weeklyResult = await executeQuery(
-      "SELECT COALESCE(SUM(price),0) AS total FROM orders WHERE user_id = ? AND status IN ('in_progress','ready','completed') AND created_at >= (NOW() - INTERVAL 7 DAY)",
-      [userId]
-    );
-    const weeklySpend = weeklyResult.success && weeklyResult.data.length ? weeklyResult.data[0].total : 0;
-
-    res.json({
-      success: true,
-      name: userResult.success && userResult.data.length ? userResult.data[0].name : 'User',
-      favorites,
-      orders,
-      weeklySpend
-    });
-  } catch (error) {
-    res.status(500).json({ success: false, error: error.message });
-  }
-});
-
 // Get user info (first name)
 router.get('/api/user-info', (req, res) => {
   if (!req.session.userId) {

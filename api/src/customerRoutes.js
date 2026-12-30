@@ -7,6 +7,7 @@ const referrals = require('./referrals');
 const { AdminError } = require('./staff');
 const { getProvider } = require('./payments');
 const { pool } = require('../database');
+const { customerDashboard } = require('./insights');
 const { listNotifications, markAllRead } = require('./notifications');
 
 const router = express.Router();
@@ -119,6 +120,18 @@ router.post('/api/orders/:id/cancel', api(async req => {
   return { order: await orders.cancelOrder(req.session.userId, id) };
 }));
 
+router.post('/api/orders/:id/pickup', api(async req => {
+  const id = positiveInt(req.params.id);
+  if (!id) throw new orders.OrderError(404, 'Order not found');
+  return { order: await orders.confirmPickup(req.session.userId, id) };
+}));
+
+router.post('/api/orders/:id/rating', api(async req => {
+  const id = positiveInt(req.params.id);
+  if (!id) throw new orders.OrderError(404, 'Order not found');
+  return { order: await orders.rateOrder(req.session.userId, id, req.body) };
+}));
+
 // Saved notifications plus live pickup reminders for open orders.
 router.get('/api/notifications', api(async req => {
   const saved = await listNotifications('customer', req.session.userId);
@@ -148,6 +161,8 @@ router.put('/api/deal-alerts', api(async req => {
   await pool.execute('UPDATE users SET deal_alerts = ?, deal_alerts_favorites_only = ? WHERE id = ?', [dealAlerts, favoritesOnly, req.session.userId]);
   return alertSettings(req.session.userId);
 }));
+
+router.get('/api/dashboard', api(req => customerDashboard(req.session.userId)));
 
 /* Credit, referrals and codes */
 router.get('/api/rewards', api(req => referrals.customerRewards(req.session.userId)));
