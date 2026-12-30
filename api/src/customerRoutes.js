@@ -9,6 +9,7 @@ const { getProvider } = require('./payments');
 const { pool } = require('../database');
 const { customerDashboard } = require('./insights');
 const { listNotifications, markAllRead } = require('./notifications');
+const { appReturnUrl } = require('./config');
 
 const router = express.Router();
 
@@ -88,13 +89,22 @@ router.post('/api/order/confirm', api(req => orders.placeOrder(req.session.userI
   acceptedLatePolicy: req.body.acceptedLatePolicy,
   timeZone: req.body.timeZone,
   expectedTotal: req.body.expectedTotal,
-  promoCode: req.body.promo
+  promoCode: req.body.promo,
+  // The app sends returnTo: 'app' so Stripe sends the customer back to the app, not the website.
+  app: req.body.returnTo === 'app'
 })));
 
 // Stripe sends the customer back here after paying.
 router.get('/checkout/return', async (req, res) => {
-  if (!isCustomer(req)) return res.redirect('/login');
   const checkoutId = positiveInt(req.query.checkout);
+  // Opens the app, which then asks GET /api/checkouts/:id. Nothing is read or changed here, so no sign-in is needed.
+  if (req.query.app === '1') {
+    const url = new URL(appReturnUrl());
+    url.searchParams.set('checkout', String(checkoutId || ''));
+    if (req.query.payment === 'cancelled') url.searchParams.set('payment', 'cancelled');
+    return res.redirect(url.href);
+  }
+  if (!isCustomer(req)) return res.redirect('/login');
   try {
     const status = checkoutId && await orders.confirmReturn(req.session.userId, checkoutId);
     if (status === 'expired' || !status) return res.redirect('/cart?payment=cancelled');

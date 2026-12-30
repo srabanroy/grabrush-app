@@ -138,7 +138,7 @@ async function restock(db, order) {
   if (id) await db.execute(`UPDATE ${stockTable(order.order_type)} SET quantity = quantity + ? WHERE id = ?`, [order.quantity, id]);
 }
 
-async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal, promoCode }) {
+async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal, promoCode, app = false }) {
   if (acceptedLatePolicy !== true) {
     throw new OrderError(400, 'Please confirm that you understand the late pickup rule');
   }
@@ -209,7 +209,7 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
 
   let payment;
   try {
-    payment = await provider.createPayment({ checkoutId: created.id, email: created.email, lines: payable, creditCents: created.credit });
+    payment = await provider.createPayment({ checkoutId: created.id, email: created.email, lines: payable, creditCents: created.credit, app });
     await pool.execute('UPDATE checkouts SET provider_ref = ? WHERE id = ?', [payment.ref, created.id]);
   } catch (error) {
     logger.error('Could not start payment', error);
@@ -219,9 +219,9 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
 
   if (payment.paid) {
     await finalizeCheckout(created.id, payment.paymentRef);
-    return { checkoutId: created.id, redirect: `/order-confirmation?checkout=${created.id}` };
+    return { checkoutId: created.id, paid: true, redirect: `/order-confirmation?checkout=${created.id}` };
   }
-  return { checkoutId: created.id, redirect: payment.redirect };
+  return { checkoutId: created.id, paid: false, redirect: payment.redirect };
 }
 
 // Marks a checkout paid. Safe to call more than once for the same payment.

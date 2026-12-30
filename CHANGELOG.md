@@ -2,6 +2,42 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## December 30, 2026 (branch `claude/busy-thompson-c10a1c`): API ready for the phone app
+
+Built on `main` at `6c4818a`. Closes the gaps in issue #3. The web app works as before: it gets the same redirects and its one-day cookie.
+
+### Check before merging or deploying
+
+- **Pick the app's return address.** `APP_RETURN_URL` (default `grabrush://checkout`) is where Stripe sends app customers back to.
+  It must match the scheme or universal link the React Native app registers.
+- **Email links still open the website.** Sign-up and password-reset links go to web pages. People finish there on the phone,
+  then sign in in the app. Universal links can come later.
+
+### Added
+
+**JSON replies for the app.** Sign-up, sign-in, sign-out, forgot and reset password answer in JSON (`{ success, error | message }`)
+when the request sends `Accept: application/json`. Web forms still get redirects. A suspended account gets a JSON 401.
+Files: `api/src/authRoutes.js`, `api/app.js`.
+
+**Token sign-in.** A JSON sign-in returns `token`. The app sends it as `Authorization: Bearer <token>`. It is the session id, so it
+stays valid for 90 days after the last request, and sign-out or deleting the account cancels it. Files: `api/app.js`, `api/src/authRoutes.js`.
+
+**Delete my account.** `DELETE /api/account` for customers and vendors, as Apple and Google require. It uses the same rules as
+the staff delete: refused while orders or refunds are open, and it removes personal details but keeps order records. It now also signs the
+account out on every device, for the staff delete too. Files: `api/src/accounts.js`, `api/src/generalRoutes.js`, `api/src/adminRoutes.js`.
+
+**Stripe return to the app.** `POST /api/order/confirm` with `returnTo: 'app'` sends the customer back through
+`/checkout/return?app=1`, which opens `APP_RETURN_URL?checkout=<id>`. The phone's browser does not need to be signed in.
+The app then reads `GET /api/checkouts/:id`. The reply now includes `paid`. Files: `api/src/payments.js`, `api/src/orders.js`, `api/src/customerRoutes.js`.
+
+**Smaller app fixes.** `/send-verification` accepts `referralCode` in the body (the web still uses the `/r/` link).
+Avatar uploads answer `{ success, url }` in JSON. Photo addresses are relative (`/uploads/...`), so the app adds the site's address in front.
+
+### Not done (follow-up issues)
+
+- Push notifications: device tokens and sending from `notify()`.
+- A minimum app version check, so old installs can be asked to update.
+
 ## December 30, 2026 (branch `claude/happy-goldberg-8hbmm5`): restaurants and grocery stores
 
 Built on `main` at `b87e185`.
