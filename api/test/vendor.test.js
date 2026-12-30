@@ -88,3 +88,53 @@ test('customers cannot use vendor endpoints', async () => {
   assert.equal((await asCustomer('GET', '/vendor/orders')).status, 403);
   assert.equal((await asCustomer('PUT', '/vendor/account', {})).status, 403);
 });
+
+/* Dashboards */
+
+const insights = require('../src/insights');
+
+test('insights count sales by the store\'s day, after refunds and commission, for that store only', async () => {
+  await h.pool.query("UPDATE vendors SET time_zone = 'America/New_York', commission_percent = 10 WHERE id = ?", [vendor.id]);
+  const other = await h.createVendor('Elsewhere');
+  const now = new Date('2026-03-10T16:00:00Z');
+  const order = (at, price, { name = 'Bread', quantity = 1, status = 'completed', refund = null, store = vendor.id } = {}) => h.pool.query(
+    `INSERT INTO orders (vendor_id, order_type, item_name, quantity, price, status, refund_amount, pickup_end_time, created_at) VALUES (?, 'product', ?, ?, ?, ?, ?, ?, ?)`,
+    [store, name, quantity, price, status, refund, now, new Date(at)]);
+  await order('2026-03-10T03:30:00Z', 20, { quantity: 2 }); // 11:30 PM on the 9th in New York
+  await order('2026-03-10T15:00:00Z', 10, { name: 'Cake' });
+  await order('2026-03-10T15:20:00Z', 10, { name: 'Cake', status: 'unfulfilled', refund: 4 });
+  await order('2026-03-10T15:30:00Z', 99, { status: 'cancelled' });
+  await order('2026-03-10T15:30:00Z', 99, { status: 'pending_payment' });
+  await order('2026-03-10T15:30:00Z', 99, { store: other.id });
+  await order('2026-03-04T04:59:00Z', 50); // a minute before the first of the 7 days
+  const week = await insights.vendorInsights(vendor.id, 7, now);
+  assert.deepEqual([week.orders, week.sales, week.earned, week.byDay.length], [3, 36, 32, 7], 'the $6 order pays the $1 minimum, not 60 cents');
+  assert.deepEqual(week.byDay.slice(-2), [{ date: '2026-03-09', sales: 20, orders: 1 }, { date: '2026-03-10', sales: 16, orders: 2 }]);
+  assert.deepEqual(week.bestSellers, [{ name: 'Bread', quantity: 2, sales: 20 }, { name: 'Cake', quantity: 2, sales: 16 }]);
+  assert.deepEqual(week.busiestHours, [{ hour: 11, orders: 2 }, { hour: 23, orders: 1 }]);
+  assert.equal((await insights.vendorInsights(vendor.id, 30, now)).sales, 86);
+
+  assert.equal((await asVendor('GET', '/vendor/insights/data?days=30')).data.byDay.length, 30);
+  assert.equal((await asVendor('GET', '/vendor/insights')).status, 200);
+  await h.pool.query('UPDATE vendors SET commission_percent = NULL WHERE id = ?', [vendor.id]);
+});
+
+test('the customer dashboard shows real savings and the next pickup first', async () => {
+  const asCustomer = await h.login(customer.email);
+  assert.equal((await asVendor('GET', '/api/dashboard')).status, 401);
+  let { data } = await asCustomer('GET', '/api/dashboard');
+  assert.deepEqual([data.saved, data.orderCount, data.next], [0, 0, null]);
+  const later = await h.createBox(vendor.id, { price: 10, original: 25, startsIn: 5, endsIn: 7, title: 'Later' });
+  const sooner = await h.createBox(vendor.id, { price: 8, original: 20, startsIn: 4, endsIn: 9, title: 'Sooner' });
+  await buy(later);
+  await buy(sooner);
+  ({ data } = await asCustomer('GET', '/api/dashboard'));
+  assert.deepEqual([data.saved, data.deals, data.spentThisWeek], [27, 2, 18]);
+  assert.deepEqual([data.next.name, data.moreWaiting, data.recent.map(o => o.name)], ['Sooner', 1, ['Later']]);
+  assert.match(data.invite.link, /\/r\/[0-9a-f]{10}$/);
+  await orders.cancelOrder(customer.id, data.next.id);
+  ({ data } = await asCustomer('GET', '/api/dashboard'));
+  assert.deepEqual([data.saved, data.next.name], [15, 'Later'], 'a cancelled deal saves nothing');
+  assert.equal((await asCustomer('GET', '/profile')).location, '/account');
+  assert.equal((await asCustomer('GET', '/account')).status, 200);
+});

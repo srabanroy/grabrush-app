@@ -6,6 +6,8 @@ const staffing = require('./staff');
 const support = require('./support');
 const settlements = require('./settlements');
 const credits = require('./credits');
+const { adminInsights } = require('./insights');
+const { commissionRule } = require('./commission');
 const { newToken } = require('./tokens');
 const { notify } = require('./notifications');
 const { getSetting, saveSetting } = require('./settings');
@@ -123,6 +125,10 @@ router.get('/api/overview', api('dashboard', async (req, staff) => {
   return result;
 }));
 
+router.get('/api/insights', api('dashboard', async (req, staff) => ({
+  insights: await adminInsights([1, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7, { withMoney: can(staff, 'ledger') })
+})));
+
 /* ---------- Staff ---------- */
 
 router.get('/api/staff', api('staff', async () => {
@@ -230,7 +236,7 @@ router.get('/api/contacts/:type/:id', api('accounts.view', async (req, staff) =>
       : { location: row.location, businessType: row.business_type, approved: !!row.approved_at })
   };
   if (kind.type === 'vendor' && can(staff, 'settlements')) {
-    Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: (await getSetting('commission')).percent, payoutAccount: row.payout_account });
+    Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: (await getSetting('commission')).percent, commissionMinimum: (await commissionRule(row)).minimum, payoutAccount: row.payout_account });
   }
   return { contact, timeline: await timeline(kind.type, id, row.email) };
 }));
@@ -392,14 +398,15 @@ router.get('/api/ledger.csv', csv('ledger', 'ledger', async req => {
 
 router.get('/api/settlements', api('settlements', async req => ({
   settlements: await settlements.listSettlements({ status: req.query.status ? oneOf(req.query.status, ['pending', 'processing', 'paid', 'failed', 'held'], 'status') : undefined }),
-  commissionPercent: (await getSetting('commission')).percent
+  commissionPercent: (await getSetting('commission')).percent, commissionMinimum: (await getSetting('commission')).minimum
 })));
 router.put('/api/commission', api('settlements', async (req, staff) => {
   const percent = Math.round(number(req.body.percent, 'Commission', 0, 100) * 100) / 100;
-  const before = (await getSetting('commission')).percent;
-  await saveSetting('commission', { percent });
-  await audit(staff, 'commission.change', null, null, { from: before, to: percent });
-  return { percent };
+  const before = await getSetting('commission');
+  const minimum = req.body.minimum === undefined ? before.minimum : Math.round(number(req.body.minimum, 'Minimum per order', 0, 100) * 100) / 100;
+  await saveSetting('commission', { percent, minimum });
+  await audit(staff, 'commission.change', null, null, { from: before.percent, to: percent, minimumFrom: before.minimum, minimumTo: minimum });
+  return { percent, minimum };
 }));
 router.get('/api/settlements/:id', api('settlements', async req => ({ settlement: await settlements.getSettlement(idFrom(req)) })));
 router.post('/api/settlements/run', api('settlements', async (req, staff) => {

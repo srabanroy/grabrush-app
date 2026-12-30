@@ -80,6 +80,43 @@ const GR = (() => {
     return data;
   }
 
+  // { pickup: 5, quality: 4, quantity: null } to "Pickup 5 ★, Quality 4 ★"
+  const ratingText = rating => [['Pickup', rating.pickup], ['Service', rating.service], ['Quality', rating.quality], ['Quantity', rating.quantity]]
+    .filter(([, stars]) => stars).map(([label, stars]) => `${label} ${stars}\u00a0★`).join(', ');
+
+  // A store's average, such as "★ 4.6 (12)". Nothing until enough orders are rated.
+  const starsHtml = rating => (rating ? `<span class="store-stars" aria-label="Rated ${rating.average} out of 5 from ${rating.count} orders">★\u00a0${rating.average.toFixed(1)} (${rating.count})</span>` : '');
+
+  /* Charts. Hover on a computer or tap on a phone to read one day; the table has them all. */
+  const orderCount = n => `${n} order${n === 1 ? '' : 's'}`;
+  function dayChart(byDay) {
+    const best = byDay.reduce((a, b) => (b.sales > a.sales ? b : a));
+    const label = d => `${shortDate(d.date)}: ${money(d.sales)}, ${orderCount(d.orders)}`;
+    return `<p class="day-detail" aria-live="polite">Best day: ${shortDate(best.date)}, ${money(best.sales)}</p>
+      <div class="day-chart" role="img" aria-label="Sales by day. The best day was ${shortDate(best.date)} with ${money(best.sales)}. The table below has every day.">
+        ${byDay.map(d => `<div data-label="${esc(label(d))}"><i style="height:${best.sales > 0 && d.sales > 0 ? Math.max(2, d.sales / best.sales * 100) : 0}%"></i></div>`).join('')}</div>
+      <div class="day-labels" aria-hidden="true"><span>${shortDate(byDay[0].date)}</span><span>Today</span></div>
+      <details class="day-table"><summary>See every day</summary><table><thead><tr><th>Day</th><th>Orders</th><th>Sales</th></tr></thead>
+        <tbody>${byDay.slice().reverse().map(d => `<tr><td>${shortDate(d.date)}</td><td>${d.orders}</td><td>${money(d.sales)}</td></tr>`).join('')}</tbody></table></details>`;
+  }
+  for (const type of ['pointerover', 'click']) {
+    document.addEventListener(type, event => {
+      const column = event.target.closest && event.target.closest('.day-chart > [data-label]');
+      if (!column) return;
+      column.parentElement.querySelectorAll('.picked').forEach(el => el.classList.remove('picked'));
+      column.classList.add('picked');
+      column.parentElement.previousElementSibling.textContent = column.dataset.label;
+    });
+  }
+  // "5%, or $1.00 per order if that is more"
+  const commissionText = (percent, minimum) => (minimum > 0 ? `${percent}%, or ${money(minimum)} per order if that is more` : `${percent}%`);
+
+  // [{ name, text, value }], longest bar first
+  function barList(items) {
+    const top = Math.max(...items.map(i => i.value), 0);
+    return `<div class="bar-list">${items.map(i => `<div><span><b>${esc(i.name)}</b><b>${esc(i.text)}</b></span><i style="width:${top > 0 ? Math.max(2, i.value / top * 100) : 0}%"></i></div>`).join('')}</div>`;
+  }
+
   function toast(message, isError = false) {
     let el = document.getElementById('grToast');
     if (!el) {
@@ -184,7 +221,7 @@ const GR = (() => {
   function boxCard(box) {
     return `<article class="mystery-box-card kind-box">
       ${picture(box, 'restaurant-image')}
-      <a class="restaurant-name-below-image" href="/vendor-profile?id=${box.vendorId}">${esc(box.vendorName)}</a>
+      <a class="restaurant-name-below-image" href="/vendor-profile?id=${box.vendorId}">${esc(box.vendorName)} ${starsHtml(box.vendorRating)}</a>
       <div class="mystery-box-card-content">
         <div class="item-name">${esc(box.name)}</div>
         <div class="item-description">${esc(box.description)}</div>
@@ -205,7 +242,7 @@ const GR = (() => {
     return `<article class="mystery-box-card ${item.dineIn ? 'kind-dine' : item.category === 'grocery' ? 'kind-grocery' : ''}">
       ${picture(item, 'restaurant-image')}
       ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
-      <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)}</a>
+      <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)} ${starsHtml(item.vendorRating)}</a>
       <div class="mystery-box-card-content">
         ${item.brand && item.brand !== item.vendorName ? `<div class="item-brand">${esc(item.brand)}</div>` : ''}
         <div class="item-name">${esc(item.name)}${item.size ? ` <span class="item-size">${esc(item.size)}</span>` : ''}</div>
@@ -297,6 +334,6 @@ const GR = (() => {
     });
   }
 
-  return { windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
+  return { ratingText, starsHtml, dayChart, barList, orderCount, commissionText, windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
     miles, radius, setRadius, nearby, sortItems, matches, priceHtml, metaHtml, dish, picture, boxCard, productCard, buyButtons, showCartCount, wireBuying };
 })();

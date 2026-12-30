@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Insights - Vendor</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/vendor.css" />
+  <link rel="stylesheet" href="/charts.css" />
+</head>
+<body>
+  <div class="app-container vendor-page">
+    <header class="app-header"><div class="header-top"><h1 class="page-title">Insights</h1></div></header>
+    <main class="main-content narrow">
+      <div class="filters" role="group" aria-label="Period">
+        <button type="button" data-days="7" class="active" aria-pressed="true">Last 7 days</button><button type="button" data-days="30" aria-pressed="false">Last 30 days</button>
+      </div>
+      <div id="insights"><p class="listing-empty">Loading…</p></div>
+    </main>
+  </div>
+  <nav class="bottom-nav" data-nav="vendor-home"></nav>
+  <script src="/common.js"></script>
+  <script>
+    const { esc, money } = GR;
+    const root = document.getElementById('insights');
+    let days = 7;
+    let data = null;
+    const hour = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+
+    function ratingCard() {
+      const r = data.rating;
+      if (!r) return '<section class="vendor-card"><h2>Your rating</h2><p>No ratings yet. Customers can rate an order once they have it.</p></section>';
+      const hidden = r.count < data.minRatingsShown ? `<p class="insight-note">Customers see your average once ${data.minRatingsShown} orders are rated.</p>` : '';
+      return `<section class="vendor-card"><h2>Your rating</h2><p class="metric-value">★ ${r.average.toFixed(1)}</p><p>From ${r.count} rated ${r.count === 1 ? 'order' : 'orders'}, all time</p>
+        <p>${[['Pickup', r.pickup], ['Service', r.service], ['Quality', r.quality], ['Quantity', r.quantity]].filter(([, v]) => v).map(([label, v]) => `${label} ${v.toFixed(1)}`).join(' · ')}</p>${hidden}</section>`;
+    }
+
+    function draw() {
+      const card = (title, html) => `<section class="vendor-card"><h2>${title}</h2>${html}</section>`;
+      root.innerHTML = `<div class="metrics">
+          <div class="metric-card"><div class="metric-label">Earned, after fees</div><div class="metric-value money">${money(data.earned)}</div></div>
+          <div class="metric-card"><div class="metric-label">Sales</div><div class="metric-value">${money(data.sales)}</div></div>
+          <div class="metric-card"><div class="metric-label">Orders</div><div class="metric-value">${data.orders}</div></div></div>
+        <p class="insight-note">Sales are after refunds. ${data.commissionPercent > 0 || data.commissionMinimum > 0 ? `GrabRush keeps ${GR.commissionText(data.commissionPercent, data.commissionMinimum)}: ${money(data.commission)} in this period.` : 'GrabRush takes no commission from you right now.'}</p><br>
+        ${data.orders ? card('Sales by day', GR.dayChart(data.byDay))
+          + card('Best sellers', GR.barList(data.bestSellers.map(i => ({ name: i.name, text: `${i.quantity} sold, ${money(i.sales)}`, value: i.quantity }))))
+          + card('Busiest hours', `<p class="insight-note">When customers place their orders.</p>${GR.barList(data.busiestHours.map(i => ({ name: `${hour(i.hour)} to ${hour((i.hour + 1) % 24)}`, text: GR.orderCount(i.orders), value: i.orders })))}`)
+          : '<p class="vendor-card">No orders in this period yet.</p>'}
+        ${ratingCard()}`;
+    }
+
+    async function load() {
+      const asked = days;
+      try {
+        const result = await GR.request(`/vendor/insights/data?days=${asked}`);
+        if (asked !== days) return;
+        data = result;
+        draw();
+      } catch (error) { root.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`; }
+    }
+    document.querySelector('.filters').addEventListener('click', event => {
+      const button = event.target.closest('[data-days]');
+      if (!button) return;
+      days = Number(button.dataset.days);
+      document.querySelectorAll('[data-days]').forEach(b => { b.classList.toggle('active', b === button); b.setAttribute('aria-pressed', String(b === button)); });
+      load();
+    });
+    load();
+  </script>
+</body>
+</html>

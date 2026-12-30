@@ -156,7 +156,7 @@ test('dine-in rules are checked and nothing is sold after the cutoff', async () 
 });
 
 test('unserved dine-in orders get an automatic part refund, once, at the store\'s rate', async () => {
-  const { id } = (await dineIn({ service_charge_percent: 0 })).data.data;
+  const { id } = (await dineIn({ service_charge_percent: 10 })).data.data;
   const order = await buy(id);
   const served = await buy(id);
   await asVendor('PUT', `/vendor/orders/${served.id}/status`, { status: 'completed' });
@@ -168,13 +168,38 @@ test('unserved dine-in orders get an automatic part refund, once, at the store\'
   const after = await h.one('SELECT * FROM orders WHERE id = ?', [order.id]);
   assert.equal(after.status, 'unfulfilled');
   assert.equal(after.refund_status, 'refunded');
-  assert.equal(Number(after.refund_amount), 4);
-  assert.deepEqual((await h.pool.query("SELECT order_id, amount FROM transactions WHERE kind = 'refund'"))[0].map(t => [t.order_id, Number(t.amount)]), [[order.id, -4]]);
-  assert.equal(Number((await asVendor('GET', '/vendor/account/summary')).data.data.stats.monthlyEarnings), 76);
+  assert.equal(Number(after.refund_amount), 4.4);
+  assert.deepEqual((await h.pool.query("SELECT order_id, amount FROM transactions WHERE kind = 'refund'"))[0].map(t => [t.order_id, Number(t.amount)]), [[order.id, -4.4]]);
+  assert.equal(Number((await asVendor('GET', '/vendor/account/summary')).data.data.stats.monthlyEarnings), 83.6);
   assert.equal((await asCustomer('POST', `/api/orders/${order.id}/cancel`)).status, 409);
 
   await h.pool.query('UPDATE vendors SET dine_in_refund_percent = 50');
   const second = await buy(id);
   await orders.refundUnfulfilledDineIn(new Date(end + 31 * 60000));
-  assert.equal(Number((await h.one('SELECT refund_amount AS r FROM orders WHERE id = ?', [second.id])).r), 20);
+  assert.equal(Number((await h.one('SELECT refund_amount AS r FROM orders WHERE id = ?', [second.id])).r), 22);
+});
+
+test('every dine-in item carries at least a 10% service charge, shown separately', async () => {
+  for (const low of [0, 9.99, '']) assert.equal((await dineIn({ service_charge_percent: low })).status, 400);
+  const left = (await dineIn({ service_charge_percent: undefined })).data.data;
+  assert.equal(Number(left.service_charge_percent), 10, 'left out means the minimum');
+  const { id } = (await dineIn({ service_charge_percent: 10 })).data.data;
+  assert.equal((await asVendor('PUT', `/vendor/products/${id}`, { service_charge_percent: 5 })).status, 400);
+  assert.equal((await asVendor('PUT', `/vendor/products/${id}`, { service_charge_percent: 20 })).status, 200);
+
+  // Pickup items never carry it, and one switched to dine-in has to meet the minimum.
+  const pickup = (await dineIn({ dine_in_enabled: false, dine_in_start: '', dine_in_end: '', service_charge_percent: 0 })).data.data;
+  assert.equal((await listed(pickup.id)).price, 40);
+  const hours = { dine_in_enabled: true, dine_in_start: '16:00', dine_in_end: '21:00' };
+  assert.equal((await asVendor('PUT', `/vendor/products/${pickup.id}`, hours)).status, 400);
+  assert.equal((await asVendor('PUT', `/vendor/products/${pickup.id}`, { ...hours, service_charge_percent: 10 })).status, 200);
+
+  // An item saved before the rule is charged the minimum, and raised when the API starts.
+  await h.pool.query('UPDATE products SET service_charge_percent = 0 WHERE id = ?', [id]);
+  assert.equal((await listed(id)).price, 44);
+  const { data } = await asCustomer('POST', '/api/cart/add', { type: 'product', id, quantity: 2 });
+  assert.equal(data.totals.subtotal, 88);
+  assert.equal(data.totals.serviceCharge, 8);
+  await require('../src/bootstrap').initDatabase();
+  assert.equal(Number((await h.one('SELECT service_charge_percent AS p FROM products WHERE id = ?', [id])).p), 10);
 });

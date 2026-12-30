@@ -79,7 +79,7 @@ function toBox(row) {
 }
 
 function toProduct(row) {
-  const servicePercent = isDineIn(row) ? Number(row.service_charge_percent) || 0 : 0;
+  const servicePercent = isDineIn(row) ? Math.max(Number(row.service_charge_percent) || 0, config.minServicePercent) : 0;
   const withService = cents => cents + Math.round(cents * servicePercent / 100);
   const foodCents = productPriceCents(row);
   const originalCents = withService(toCents(row.price));
@@ -130,12 +130,30 @@ const PRODUCT_LIVE = `v.is_verified = TRUE AND v.approved_at IS NOT NULL AND v.s
   OR p.dine_in_enabled = TRUE OR f.id IS NOT NULL)
   AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date > CURDATE())`;
 
+// Average stars by store, from every star given. Stores with too few rated orders are left out.
+async function storeRatings(vendorId, minimum = config.minRatingsShown) {
+  const topics = ['pickup', 'service', 'quality', 'quantity'];
+  const [rows] = await pool.execute(
+    `SELECT vendor_id, COUNT(*) AS n, ${topics.map(t => `SUM(${t}_stars) AS ${t}_sum, COUNT(${t}_stars) AS ${t}_n`).join(', ')}
+     FROM ratings ${vendorId ? 'WHERE vendor_id = ?' : ''} GROUP BY vendor_id HAVING n >= ?`, [...(vendorId ? [vendorId] : []), minimum]);
+  const oneDecimal = (sum, n) => (n ? Math.round(sum / n * 10) / 10 : null);
+  return new Map(rows.map(row => {
+    const total = suffix => topics.reduce((sum, t) => sum + Number(row[`${t}_${suffix}`] || 0), 0);
+    return [row.vendor_id, {
+      average: oneDecimal(total('sum'), total('n')), count: Number(row.n),
+      ...Object.fromEntries(topics.map(t => [t, oneDecimal(Number(row[`${t}_sum`]), Number(row[`${t}_n`]))]))
+    }];
+  }));
+}
+
+const withRating = (items, ratings) => items.map(i => ({ ...i, vendorRating: ratings.get(i.vendorId) || null }));
+
 async function listBoxes({ vendorId } = {}) {
   const params = [new Date()];
   if (vendorId) params.push(vendorId);
   const [rows] = await pool.execute(
     `${BOX_SELECT} WHERE ${BOX_LIVE} ${vendorId ? 'AND v.id = ?' : ''} ORDER BY mb.pickup_end_time LIMIT 200`, params);
-  return rows.map(toBox);
+  return withRating(rows.map(toBox), await storeRatings(vendorId));
 }
 
 async function listProducts({ vendorId } = {}) {
@@ -143,7 +161,7 @@ async function listProducts({ vendorId } = {}) {
   if (vendorId) params.push(vendorId);
   const [rows] = await pool.execute(
     `${PRODUCT_SELECT} WHERE ${PRODUCT_LIVE} ${vendorId ? 'AND v.id = ?' : ''} ORDER BY p.created_at DESC LIMIT 200`, params);
-  return rows.filter(row => freshEnough(row) && stillOpen(row)).map(toProduct);
+  return withRating(rows.filter(row => freshEnough(row) && stillOpen(row)).map(toProduct), await storeRatings(vendorId));
 }
 
 async function listStores({ vendorId } = {}) {
@@ -156,12 +174,13 @@ async function listStores({ vendorId } = {}) {
           AND mb.quantity > 0 AND mb.pickup_end_time > ?) AS boxes_left
      FROM vendors v WHERE v.is_verified = TRUE AND v.approved_at IS NOT NULL AND v.suspended_at IS NULL AND v.business_name IS NOT NULL
      ${vendorId ? 'AND v.id = ?' : ''} ORDER BY v.business_name LIMIT 200`, params);
+  const ratings = await storeRatings(vendorId);
   return rows.map(row => {
     const v = vendorFields(row);
     return {
       id: v.vendorId, name: v.vendorName, type: v.vendorType, logo: v.vendorLogo, address: v.address,
       contact: row.business_contact, closingTime: v.closingTime, lat: v.lat, lng: v.lng,
-      boxesLeft: Number(row.boxes_left)
+      boxesLeft: Number(row.boxes_left), rating: ratings.get(v.vendorId) || null
     };
   });
 }
@@ -182,4 +201,4 @@ async function loadItem(db, type, id, { lock = false } = {}) {
   return { ...(isBox ? toBox(full[0]) : toProduct(full[0])), available: live.length === 1 && (isBox || (freshEnough(full[0]) && stillOpen(full[0]))) };
 }
 
-module.exports = { isDineIn, clockTime, isGrocery, freshEnough, listBoxes, listProducts, listStores, loadItem, toCents, productPriceCents, savePercent };
+module.exports = { isDineIn, clockTime, isGrocery, freshEnough, listBoxes, listProducts, listStores, storeRatings, loadItem, toCents, productPriceCents, savePercent };

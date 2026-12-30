@@ -317,6 +317,17 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 .alert-settings p { font-size: 14px; color: var(--muted); }
 .logout-button, .logout-button:hover:not(:disabled) { background: #fff; color: var(--pine); box-shadow: inset 0 0 0 1.5px var(--pine); }
 
+/* Customer dashboard, at the top of the account page */
+.saved-card { margin-bottom: 14px; padding: 22px; border-radius: 24px; background: var(--gold); }
+.saved-card strong { display: block; font: 800 clamp(46px, 14vw, 64px)/1.05 var(--title-font); }
+.next-pickup { margin-bottom: 14px; padding: 20px; border-radius: 22px; background: var(--pine); color: #fff; }
+.next-pickup h2 { font-size: 20px; }
+.next-pickup a { color: #fff; font-weight: 700; }
+.next-pickup .my-order-name { margin-top: 10px; }
+.invite-row { display: flex; gap: 8px; margin-top: 12px; }
+.invite-row input { flex: 1; min-width: 0; }
+.settings-title { margin-bottom: 12px; }
+
 /* Cart */
 .cart-layout { display: grid; gap: 18px; }
 .order-summary, .total-section { padding: 20px; border-radius: 22px; }
@@ -353,6 +364,46 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 .policy-check input { width: 24px; height: 24px; accent-color: var(--pine); }
 .confirm-button { width: 100%; min-height: 54px; font-size: 18px; }
 .cart-message { margin-bottom: 16px; background: #fdeae5; color: #8a1d16; }
+
+/* Tap to Pickup, and the slider shown to the store */
+.pickup-button, .pickup-button:hover:not(:disabled) { width: 100%; min-height: 56px; margin: 14px 0 8px; background: var(--leaf); color: #fff; font-size: 19px; }
+.pickup-dialog { text-align: center; user-select: none; -webkit-user-select: none; }
+.pickup-dialog .drawn { width: 120px; margin: 0 auto 8px; display: block; }
+.pickup-number { font: 800 40px/1.1 var(--title-font); }
+.pickup-item { margin-top: 6px; font: 800 21px/1.2 var(--title-font); }
+.pickup-help { margin-top: 14px; font-weight: 600; }
+.pickup-note { display: grid; place-items: center; min-height: 42px; font-size: 14px; line-height: 21px; color: var(--muted); }
+.pickup-note.failed { color: var(--danger); font-weight: 700; }
+.pickup-dialog form { margin-top: 14px; }
+.pickup-slider { --at: 0px; position: relative; height: 72px; margin: 18px 0 12px; border-radius: 22px; background: var(--mint); box-shadow: inset 0 0 0 1.5px var(--leaf); overflow: hidden; user-select: none; -webkit-user-select: none; }
+.pickup-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--at) + 72px); border-radius: 22px; background: var(--leaf); opacity: .28; }
+.pickup-label { position: absolute; inset: 0 8px 0 76px; display: grid; place-items: center; font-weight: 700; pointer-events: none; }
+.pickup-thumb { position: absolute; left: 6px; top: 6px; display: grid; place-items: center; width: 60px; height: 60px; border-radius: 17px; background: var(--leaf); color: #fff; transform: translateX(var(--at)); cursor: grab; touch-action: none; }
+.pickup-thumb svg { width: 28px; height: 28px; }
+.pickup-slider:not(.dragging) :is(.pickup-thumb, .pickup-fill) { transition: transform .25s, width .25s; }
+.pickup-slider.dragging .pickup-thumb { cursor: grabbing; }
+.pickup-slider[aria-disabled=true] { opacity: .6; pointer-events: none; }
+.pickup-dialog .order-status-icon { width: 96px; height: 96px; margin: 4px auto 14px; }
+
+/* Stars after pickup */
+.store-stars { white-space: nowrap; font-weight: 700; }
+.store-rating { margin-bottom: 6px; }
+.store-rating strong { color: var(--gold); font: 800 22px var(--title-font); }
+.rate-button, .rate-button:hover:not(:disabled) { margin-top: 12px; background: #fff; color: var(--pine); box-shadow: inset 0 0 0 1.5px var(--pine); }
+.order-rating { margin-top: 10px; font-weight: 600; }
+.rating-rows { margin-top: 14px; }
+.star-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; border: 0; }
+.star-row legend { float: left; padding: 0; font-weight: 700; }
+.stars { display: flex; }
+.stars label { position: relative; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 10px; cursor: pointer; }
+.stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.stars svg { width: 32px; height: 32px; fill: #fff; stroke: #66776c; stroke-width: 1.5; stroke-linejoin: round; transition: transform .2s var(--pop); }
+.stars label:has(input:checked) svg, .stars label:has(~ label input:checked) svg { fill: var(--gold); stroke: var(--pine); }
+.stars label:has(input:checked) svg { transform: scale(1.12); }
+.stars label:has(input:focus-visible) { outline: 3px solid var(--ember); }
+.rating-problem { min-height: 21px; margin-top: 8px; color: var(--danger); font-size: 14px; font-weight: 700; }
+.gr-dialog .rating-form { display: block; margin: 0 0 12px; }
+.gr-dialog .rating-buttons { display: flex; gap: 10px; margin-top: 8px; }
 
 /* One order */
 .order-status-section { margin-bottom: 18px; padding: 22px; border-radius: 24px; background: var(--gold); }

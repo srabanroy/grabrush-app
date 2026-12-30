@@ -24,12 +24,15 @@
       ${order.dineIn && !cancelled ? `<div class="dine-in-valid">Valid for dine-in until ${GR.time(order.pickupEnd)}</div>` : ''}
       <div class="pickup-time-large">${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</div>
       ${cancelled || order.status === 'completed' ? '' : `<div class="pickup-countdown" data-order="${order.id}">${countdown(order)}</div>`}
+      ${GRPickup.button(order)}
+      ${GRRating.line(order)}
       ${order.closingTime ? `<div class="shop-closes-row"><span>Store closes</span><strong>${GR.clock(order.closingTime)}</strong></div>` : ''}
       <div class="order-details-section">
         <div class="detail-row"><span class="detail-label">Item</span><span class="detail-value">${order.quantity} × ${esc(order.name)}</span></div>
         <div class="detail-row"><span class="detail-label">${order.dineIn ? 'Dine in at' : 'Pick up from'}</span><span class="detail-value">${esc(order.vendorName)}</span></div>
         <div class="detail-row"><span class="detail-label">Address</span><span class="detail-value">${order.pickupLocation ? `<a href="https://www.openstreetmap.org/search?query=${encodeURIComponent(order.pickupLocation)}" target="_blank" rel="noopener">${esc(order.pickupLocation)}</a>` : 'Ask the store'}</span></div>
         <div class="detail-row"><span class="detail-label">Price</span><span class="detail-value">${money(order.price)}</span></div>
+        ${order.serviceCharge > 0 ? `<div class="detail-row"><span class="detail-label">Service charge (included)</span><span class="detail-value">${money(order.serviceCharge)}</span></div>` : ''}
       </div>
     </div>`;
   }
@@ -47,7 +50,7 @@
       </div>
       <div class="disclaimer-section">
         <div class="warning-message"><span>${esc(checkout.latePickupPolicy)}</span></div>
-        <p class="disclaimer-text">Show the order number at the counter. Contact the restaurant directly about any food allergies.</p>
+        <p class="disclaimer-text">${checkout.orders.some(o => !o.dineIn) ? 'At the counter, press Tap to Pickup and slide in front of the staff.' : 'Show the order number to the staff.'} Contact the restaurant directly about any food allergies.</p>
         <p><a class="orders-link" href="/my-orders">See all my orders</a></p>
       </div>`;
   }
@@ -78,5 +81,8 @@
     });
   }, 30000);
 
+  const find = id => checkout.orders.find(o => o.id === id);
+  GRPickup.wire(content, find, load);
+  GRRating.wire(content, find, load);
   load();
 })();

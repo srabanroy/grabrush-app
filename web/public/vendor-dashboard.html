@@ -32,6 +32,8 @@
       <div class="metric-card"><div class="metric-label">Completed</div><div class="metric-value" id="metric-completed">0</div></div>
     </div>
 
+    <a href="/vendor/insights" class="insight-card" id="insightCard" hidden></a>
+
     <h2 class="section-title">Quick actions</h2>
     <div class="quick-actions">
       <a href="/vendor/products/new" class="action-btn main"><img src="/dishes/burger.svg" alt=""><strong>Add a product</strong><span>Leftover dishes or groceries</span></a>
@@ -72,6 +74,16 @@
           document.getElementById('metric-ready').textContent = data.data.readyOrders;
           document.getElementById('metric-completed').textContent = data.data.completedOrders;
         }
+      } catch(e){ console.error(e); }
+    }
+
+    async function loadInsights(){
+      try {
+        const data = await GR.request('/vendor/insights/data?days=7');
+        const card = document.getElementById('insightCard');
+        card.innerHTML = `<span>Earned in the last 7 days, after fees<strong>${GR.money(data.earned)}</strong></span>
+          <span>Your rating<strong>${data.rating ? `★ ${data.rating.average.toFixed(1)}` : 'None yet'}</strong></span><b>See insights</b>`;
+        card.hidden = false;
       } catch(e){ console.error(e); }
     }
 
@@ -146,6 +158,7 @@
 
     // Initial load
     loadMetrics();
+    loadInsights();
     loadOrders();
     loadNotifications();
     
@@ -162,7 +175,7 @@
         document.querySelector('.notification-dot').style.display = 'none';
       }
     });
-    setInterval(() => { if (!document.hidden) { loadMetrics(); loadOrders(); loadNotifications(); } }, 30000);
+    setInterval(() => { if (!document.hidden) { loadMetrics(); loadInsights(); loadOrders(); loadNotifications(); } }, 30000);
   </script>
   </body>
 </html>

@@ -13,7 +13,7 @@
 <header class="app-header"><div class="header-top"><h1 class="page-title">Account</h1><button class="refresh-btn" id="refreshBtn">Refresh</button></div></header>
     <main class="main-content">
     <div class="metrics">
-      <div class="metric-card"><div class="metric-label">Earned this month</div><div class="metric-value" id="statEarnings">$0.00</div></div>
+      <div class="metric-card"><div class="metric-label">Earned this month, after fees</div><div class="metric-value money" id="statEarnings">$0.00</div></div>
       <div class="metric-card"><div class="metric-label">All orders</div><div class="metric-value" id="statTotal">0</div></div>
       <div class="metric-card ready"><div class="metric-label">Waiting</div><div class="metric-value" id="statPending">0</div></div>
     </div>
@@ -27,7 +27,7 @@
         <div><dt>Address</dt><dd id="address">-</dd></div>
       </dl>
     </div>
-    <div class="account-links"><a href="/vendor/payouts">Payouts</a><a href="/support">Help</a></div>
+    <div class="account-links"><a href="/vendor/insights">Insights</a><a href="/vendor/payouts">Payouts</a><a href="/support">Help</a></div>
     <form class="vendor-card" id="storeForm">
       <h2>What customers see</h2>
       <div class="store-fields">
@@ -52,7 +52,7 @@
 <script>
  async function fetchJSON(u,o={}){ const r= await fetch(u,o); if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); }
  async function load(){
-   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; document.getElementById('approvalNote').hidden = !!vendor.approved_at; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = '$'+Number(stats.monthlyEarnings).toFixed(2); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ GR.toast(e.message, true); }
+   try { const resp = await fetchJSON('/vendor/account/summary'); if(!resp.success) throw new Error(resp.error||'Failed'); const { vendor, stats } = resp.data; document.getElementById('approvalNote').hidden = !!vendor.approved_at; businessName.textContent = vendor.business_name || 'Business'; ownerName.textContent = vendor.business_name || '-'; email.textContent = vendor.email; phone.textContent = vendor.business_contact || '-'; address.textContent = vendor.location || '-'; statTotal.textContent = stats.totalOrders; statEarnings.textContent = GR.money(stats.monthlyPayout); statPending.textContent = stats.pendingOrders; fillStore(vendor); } catch(e){ GR.toast(e.message, true); }
  }
  const storeForm = document.getElementById('storeForm');
  function showPoint(){ document.getElementById('mapStatus').textContent = storeForm.lat.value ? 'Map location saved. Customers see how far away you are.' : 'No map location yet, so customers can\'t see how far away you are. Press the button below while you are at the store.'; }

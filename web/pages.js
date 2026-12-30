@@ -35,7 +35,7 @@ function welcomePage({ userName }) {
           </svg>
           <span class="notification-badge" id="notificationBadge"></span>
         </div>
-        <a href="/profile" class="profile-bubble" id="profileBubble" aria-label="Profile">
+        <a href="/account" class="profile-bubble" id="profileBubble" aria-label="Account">
           <div class="profile-avatar" id="profileAvatar">${escapeHtml(firstName.charAt(0).toUpperCase())}</div>
         </a>
         <div class="notification-panel" id="notificationPanel" aria-hidden="true">
@@ -127,9 +127,11 @@ function accountPage({ userName, userType }) {
             </div>
             <div><h2>${escapeHtml(fullName)}</h2><p>${customer ? 'Customer' : 'Vendor'}</p></div>
           </div>
+          ${customer ? '<div id="dashboard"><p class="listing-empty">Loading…</p></div>' : ''}
           <div class="account-links">
             ${customer ? '<a href="/my-orders">My orders</a><a href="/rewards">My credit</a>' : ''}<a href="/support">Get help</a>
           </div>
+          <h2 class="section-title settings-title">Settings</h2>
           <form action="/api/profile/avatar" method="POST" enctype="multipart/form-data" class="my-order photo-form">
             <label for="avatarFile">Profile photo</label>
             <input type="file" id="avatarFile" name="avatar" accept="image/*" required />
@@ -147,6 +149,7 @@ function accountPage({ userName, userType }) {
         <nav class="bottom-nav" data-nav="${customer ? '' : 'vendor-'}account"></nav>
       </div>
       <script src="/common.js"></script>
+      ${customer ? '<script src="/rating.js"></script><script src="/pickup.js"></script><script src="/account.js"></script>' : ''}
       <script>
         (() => {
           if (document.getElementById('alertSettings').hidden) return;

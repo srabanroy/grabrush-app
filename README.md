@@ -4,6 +4,8 @@ Grabrush now supports both customer food discovery and vendor management of prod
 
 > Recent update: The codebase was modularized. Monolithic route logic in `app.js` has been split into focused modules under `src/` (auth, vendor, general pages, email helpers, database bootstrap, and a route aggregator). This makes onboarding and extension much simpler.
 
+What changed in each update is in the [changelog](CHANGELOG.md).
+
 ## Features
 
 ### Core (Customers)
@@ -417,9 +419,31 @@ A product's discount is a percentage off its price. Dates are stored in UTC.
 
 - An offer is on sale from `publish_at` until `ends_at`. That is worked out from the time on every request, so nothing has to
   run at midnight. The once-a-minute upkeep only plans the next repeat and sends deal alerts. Slots use the store's time zone.
-- Dine-in items are sold for today's dine-in hours only, and the price includes the service charge.
+- Dine-in items are sold for today's dine-in hours only, and the price includes the service
+  charge: at least 10% of the discounted price (`minServicePercent` in `src/config.js`). Stores can set up to 50%.
 - A dine-in order not marked as served 30 minutes after its slot becomes `unfulfilled` and is partly refunded, at the vendor's
   rate (10% or more, `vendors.dine_in_refund_percent`).
+
+## Tap to Pickup
+
+While an order's pickup window is open, My orders and the order page show a green **Tap to Pickup** button. At the counter the
+customer slides a bar in front of the staff. That marks the order as picked up, saves the time in `orders.picked_up_at` and tells
+the store. The server checks the window. Stores can still mark an order as picked up themselves. Dine-in orders don't use it.
+
+## Ratings
+
+After pickup the customer can give 1 to 5 stars for pickup, quality and quantity, each on its own, or skip. A skipped order can
+still be rated from My orders. Dine-in orders are rated on service instead of pickup, once the store marks them as served. Each
+order is rated once (`ratings` table), and the store sees it on the Orders page. Customers see a store's average once 5 orders are
+rated (`minRatingsShown` in `src/config.js`).
+
+## Dashboards
+
+Customers get theirs at the top of `/account`: money saved, next pickup, credit, invite link and recent orders. Savings come from
+`orders.original_price`, saved at purchase, so orders from before that column don't count. Vendors get `/vendor/insights`: sales by
+day, best sellers, busiest hours, rating, and earnings after commission. The back office opens on its own dashboard: sales, income,
+orders, customers, top stores and what needs attention, for today, 7 or 30 days. Support staff see it without the money. All three are
+worked out in `src/insights.js`.
 
 ## Groceries
 
@@ -445,7 +469,7 @@ before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to
 
 | Setting | What it does |
 | --- | --- |
-| `COMMISSION_PERCENT` | GrabRush's share of vendor sales. Default `0`. Only a starting value: once an admin changes the commission under Payouts, that wins. Admins can also set a rate per vendor. |
+| `COMMISSION_PERCENT`, `COMMISSION_MINIMUM` | GrabRush's share of each order (all that a customer buys from one store in one checkout): the percentage, or the minimum in dollars if that is more. Default `5` and `1`. Never more than the order itself. Only starting values: once an admin changes the commission under Payouts, that wins. Admins can also set a rate per vendor; `0` means no commission. |
 | `INBOUND_EMAIL_SECRET` | Turns on `POST /inbound/email`, for a mail service to deliver support email as JSON (`from`, `subject`, `text`, `messageId`) with the secret in `X-Inbound-Secret`. |
 
 ## Try it on your computer

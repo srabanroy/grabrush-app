@@ -5,6 +5,7 @@ const { executeQuery, pool } = require('../database');
 const config = require('./config');
 const offers = require('./offers');
 const settlements = require('./settlements');
+const insights = require('./insights');
 const { AdminError } = require('./staff');
 const { isGrocery, freshEnough } = require('./listings');
 const { validTimeZone, isCalendarDate, dateOnly } = require('./dates');
@@ -54,6 +55,7 @@ function dineInError(product) {
   if (isGrocery(product)) return 'Groceries can\'t be dine-in';
   if (!product.dine_in_start || !product.dine_in_end) return 'Set the dine-in hours';
   if (String(product.dine_in_end).slice(0, 5) <= String(product.dine_in_start).slice(0, 5)) return 'Dine-in must end after it starts';
+  if (Number(product.service_charge_percent ?? config.minServicePercent) < config.minServicePercent) return `Dine-in items need a service charge of at least ${config.minServicePercent}%`;
   return null;
 }
 
@@ -137,7 +139,7 @@ router.post('/products',
         dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
       const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
         brand || null, size || null, grocery_type || null, expiry_date || null,
-        dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent) || 0 : 0];
+        dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent ?? config.minServicePercent) : 0];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
         removePhoto(req.photoUrl);
@@ -177,7 +179,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         details: errors.array().map(e => ({ field: e.path || e.param, message: e.msg }))
       });
     }
-    const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
+    const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) {
       removePhoto(req.photoUrl);
       return res.status(404).json({ success:false, error:'Product not found' });
@@ -424,7 +426,8 @@ router.get('/orders', requireVendor, async (req, res) => {
     const rawLimit = parseInt(req.query.limit, 10);
     const safeLimit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 20;
     // Inline limit to avoid prepared statement issues with LIMIT ? on some MySQL versions
-    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.order_type, o.created_at,
+    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.picked_up_at, o.order_type, o.created_at,
+      r.pickup_stars, r.service_stars, r.quality_stars, r.quantity_stars,
       COALESCE(o.item_name, CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END) AS item_title,
       CASE WHEN o.order_type = 'mystery_box' THEN (
         SELECT GROUP_CONCAT(DISTINCT prod.name SEPARATOR ', ')
@@ -434,6 +437,7 @@ router.get('/orders', requireVendor, async (req, res) => {
       FROM orders o
       LEFT JOIN mystery_boxes mb ON o.mystery_box_id = mb.id
       LEFT JOIN products p ON o.product_id = p.id
+      LEFT JOIN ratings r ON r.order_id = o.id
       WHERE o.vendor_id = ? AND ${VISIBLE_ORDER}
       ORDER BY o.created_at DESC
       LIMIT ${safeLimit}`;
@@ -459,6 +463,10 @@ router.put('/orders/:id/status', requireVendor, async (req, res) => {
     if (!updateResult.data.affectedRows) return res.status(409).json({ success: false, error: 'This order is already closed' });
     if (status === 'ready' && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'ready') {
       await notify('customer', verifyResult.data[0].user_id, { title: verifyResult.data[0].dine_in ? `Your table is ready: order #${orderId}` : `Order #${orderId} is ready for pickup`, link: '/my-orders' });
+    }
+    // Pickup asks for stars right after the slide. Dine-in has no slide, so it asks here.
+    if (status === 'completed' && verifyResult.data[0].dine_in && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'completed') {
+      await notify('customer', verifyResult.data[0].user_id, { title: 'How was your meal?', body: `Rate order #${orderId} from My orders.`, link: '/my-orders' });
     }
     res.json({ success: true, data: { id: orderId, status } });
   } catch (error) {
@@ -516,12 +524,13 @@ router.delete('/offers/:id', requireVendor, offerApi(async req => {
 }));
 
 // Payouts and their invoices
-router.get('/payouts', requireVendor, (req, res) => sendVendorPage(res, 'vendor-payouts.html'));
 router.get('/settlements', requireVendor, offerApi(async req => ({ settlements: await settlements.listSettlements({ vendorId: req.session.userId }) })));
 router.get('/settlements/:id', requireVendor, offerApi(async req => {
   const { events, error, attempts, ...invoice } = await settlements.getSettlement(Number(req.params.id), req.session.userId);
   return { invoice };
 }));
+
+router.get('/insights/data', requireVendor, offerApi(req => insights.vendorInsights(req.session.userId, req.query.days === '30' ? 30 : 7)));
 
 // Account summary (vendor info + stats)
 router.get('/account/summary', requireVendor, async (req, res) => {
@@ -535,7 +544,8 @@ router.get('/account/summary', requireVendor, async (req, res) => {
       executeQuery("SELECT COUNT(*) AS c FROM orders WHERE vendor_id = ? AND status = 'in_progress'", [vendorId])
     ]);
     if(!totalOrders.success || !monthlyEarnings.success || !pendingOrders.success) return res.status(500).json({ success:false, error:'Failed to compute stats' });
-    res.json({ success:true, data:{ vendor: vendorInfo.data[0], stats:{ totalOrders: totalOrders.data[0].c, monthlyEarnings: monthlyEarnings.data[0].s, pendingOrders: pendingOrders.data[0].c } } });
+    res.json({ success:true, data:{ vendor: vendorInfo.data[0], stats:{ totalOrders: totalOrders.data[0].c, monthlyEarnings: monthlyEarnings.data[0].s,
+      monthlyPayout: await insights.monthlyPayout(vendorId), pendingOrders: pendingOrders.data[0].c } } });
   } catch(err){
     logger.error('Account summary error', err);
     res.status(500).json({ success:false, error:'Failed to load account summary' });

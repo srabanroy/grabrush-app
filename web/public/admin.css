@@ -43,6 +43,14 @@ label.check { display: flex; align-items: center; gap: 8px; }
 .numbers b { font-size: 32px; font-variant-numeric: tabular-nums; }
 .numbers span { color: var(--muted); font-size: 13px; }
 
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.stat { display: grid; align-content: start; gap: 2px; margin: 0; padding: 14px 16px; }
+.stat b { font: 800 28px/1.15 var(--title-font); }
+.stat span, .stat small { font-size: 13px; color: var(--muted); }
+.todo { list-style: none; padding: 0; margin-bottom: 8px; }
+.todo li { padding: 4px 0; font-weight: 600; }
+.money-list dd { text-align: right; font-variant-numeric: tabular-nums; }
+
 .scroll { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
 table { width: 100%; border-collapse: collapse; }
 th { text-align: left; font-size: 13px; font-weight: 600; color: var(--muted); }

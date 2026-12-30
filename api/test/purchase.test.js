@@ -269,3 +269,123 @@ test('live Stripe keys are refused outside production', () => {
   assert.throws(() => payments.getProvider(), /live Stripe key/);
   delete process.env.STRIPE_SECRET_KEY;
 });
+
+/* Tap to Pickup */
+
+async function paidOrder(box) {
+  await add(await h.createBox(vendor.id, box));
+  assert.equal((await confirm()).status, 200);
+  return (await h.one('SELECT id FROM orders ORDER BY id DESC LIMIT 1')).id;
+}
+
+test('sliding during the pickup window completes the order, records when, and tells the store', async () => {
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  const { status, data } = await asCustomer('POST', `/api/orders/${id}/pickup`);
+  assert.equal(status, 200);
+  assert.equal(data.order.status, 'completed');
+  assert.ok(Math.abs(new Date(data.order.pickedUpAt) - Date.now()) < 5000);
+  // A retry gives the same answer and doesn't tell the store twice.
+  const again = await asCustomer('POST', `/api/orders/${id}/pickup`);
+  assert.equal(again.status, 200);
+  assert.equal(again.data.order.pickedUpAt, data.order.pickedUpAt);
+  assert.equal((await h.one("SELECT COUNT(*) AS n FROM notifications WHERE recipient_type = 'vendor' AND title LIKE '%was picked up'")).n, 1);
+  assert.equal((await asCustomer('POST', `/api/orders/${id}/cancel`)).status, 409);
+  const asVendor = await h.login(vendor.email);
+  assert.ok((await asVendor('GET', '/vendor/orders')).data.data[0].picked_up_at);
+});
+
+test('pickup can\'t be confirmed before or after the window, or for a cancelled or dine-in order', async () => {
+  const early = await paidOrder({ startsIn: 5, endsIn: 7 });
+  assert.match((await asCustomer('POST', `/api/orders/${early}/pickup`)).data.error, /hasn't opened/);
+  await asCustomer('POST', `/api/orders/${early}/cancel`);
+  assert.match((await asCustomer('POST', `/api/orders/${early}/pickup`)).data.error, /cancelled/);
+
+  const late = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await h.pool.query('UPDATE orders SET pickup_end_time = ? WHERE id = ?', [new Date(Date.now() - 60000), late]);
+  assert.match((await asCustomer('POST', `/api/orders/${late}/pickup`)).data.error, /window has ended/);
+
+  const dineIn = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await h.pool.query('UPDATE orders SET dine_in = TRUE WHERE id = ?', [dineIn]);
+  assert.equal((await asCustomer('POST', `/api/orders/${dineIn}/pickup`)).status, 409);
+  for (const id of [late, dineIn]) assert.equal((await h.one('SELECT status FROM orders WHERE id = ?', [id])).status, 'in_progress');
+});
+
+test('only the customer who ordered can confirm pickup', async () => {
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  const other = await h.login((await h.createCustomer()).email);
+  assert.equal((await other('POST', `/api/orders/${id}/pickup`)).status, 404);
+  const asVendor = await h.login(vendor.email);
+  assert.equal((await asVendor('POST', `/api/orders/${id}/pickup`)).status, 401);
+  assert.equal((await h.one('SELECT status FROM orders WHERE id = ?', [id])).status, 'in_progress');
+});
+
+test('the vendor payouts page opens', async () => {
+  const asVendor = await h.login(vendor.email);
+  const page = await asVendor('GET', '/vendor/payouts');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Payouts/);
+});
+
+/* Ratings */
+
+test('a picked-up order can be rated once, each part on its own, and the store sees it', async () => {
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  const rate = (body, as = asCustomer, order = id) => as('POST', `/api/orders/${order}/rating`, body);
+  const saved = async () => (await asCustomer('GET', '/api/orders')).data.orders.find(o => o.id === id);
+  assert.equal((await saved()).canRate, false);
+  assert.equal((await rate({ pickup: 5 })).status, 409, 'not before pickup');
+  await asCustomer('POST', `/api/orders/${id}/pickup`);
+  assert.equal((await saved()).canRate, true);
+
+  for (const bad of [{}, { pickup: 0 }, { quality: 6 }, { quantity: 4.5 }, { pickup: '5' }, { pickup: 5, quality: 9 }]) {
+    assert.equal((await rate(bad)).status, 400, JSON.stringify(bad));
+  }
+  const other = await h.login((await h.createCustomer()).email);
+  assert.equal((await rate({ pickup: 1 }, other)).status, 404);
+
+  const results = await Promise.all([rate({ pickup: 5, quality: 4 }), rate({ pickup: 5, quality: 4 })]);
+  assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
+  const order = await saved();
+  assert.deepEqual(order.rating, { pickup: 5, service: null, quality: 4, quantity: null });
+  assert.equal(order.canRate, false);
+  const asVendor = await h.login(vendor.email);
+  const [seen] = (await asVendor('GET', '/vendor/orders')).data.data;
+  assert.deepEqual([seen.pickup_stars, seen.quality_stars, seen.quantity_stars], [5, 4, null]);
+});
+
+test('an order the store marked as picked up can be rated, and dine-in is rated on service', async () => {
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await h.pool.query("UPDATE orders SET status = 'completed' WHERE id = ?", [id]);
+  assert.equal((await asCustomer('POST', `/api/orders/${id}/rating`, { quantity: 3 })).status, 200);
+  const dineIn = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await h.pool.query('UPDATE orders SET dine_in = TRUE WHERE id = ?', [dineIn]);
+  assert.match((await asCustomer('POST', `/api/orders/${dineIn}/rating`, { service: 4 })).data.error, /served/);
+  const asVendor = await h.login(vendor.email);
+  for (let i = 0; i < 2; i++) await asVendor('PUT', `/vendor/orders/${dineIn}/status`, { status: 'completed' });
+  assert.equal((await h.one("SELECT COUNT(*) AS n FROM notifications WHERE title = 'How was your meal?'")).n, 1);
+  assert.equal((await asCustomer('POST', `/api/orders/${dineIn}/rating`, { pickup: 4 })).status, 400, 'pickup means nothing here');
+  assert.deepEqual((await asCustomer('POST', `/api/orders/${dineIn}/rating`, { service: 4, quality: 5 })).data.order.rating,
+    { pickup: null, service: 4, quality: 5, quantity: null });
+});
+
+test('customers see a store\'s average once 5 orders are rated, with no names', async () => {
+  const box = await h.createBox(vendor.id, { quantity: 9, startsIn: -1, endsIn: 1 });
+  const rated = async (pickup, quality) => {
+    await add(box);
+    await confirm();
+    const { id } = await h.one('SELECT id FROM orders ORDER BY id DESC LIMIT 1');
+    await asCustomer('POST', `/api/orders/${id}/pickup`);
+    assert.equal((await asCustomer('POST', `/api/orders/${id}/rating`, { pickup, quality })).status, 200);
+  };
+  for (let i = 0; i < 4; i++) await rated(5, 4);
+  let { data } = await asCustomer('GET', '/api/listings');
+  assert.equal(data.stores[0].rating, null);
+  assert.equal(data.boxes[0].vendorRating, null);
+  await rated(4, null);
+  ({ data } = await asCustomer('GET', '/api/listings'));
+  // 5 x4, 4 x4 and 4 x1 make 40 stars over 9 answers.
+  const expected = { average: 4.4, count: 5, pickup: 4.8, service: null, quality: 4, quantity: null };
+  assert.deepEqual(data.stores[0].rating, expected);
+  assert.deepEqual(data.boxes[0].vendorRating, expected);
+  assert.deepEqual((await asCustomer('GET', `/api/stores/${vendor.id}`)).data.store.rating, expected);
+});

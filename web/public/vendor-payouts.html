@@ -28,7 +28,7 @@
         page.innerHTML = `<p class="no-print"><a href="/vendor/payouts">All payouts</a></p><section class="my-order"><h2>Invoice ${invoice.id}</h2>
           <p>${esc(invoice.vendorName)}, ${esc(invoice.address)}</p><p>Orders finished by ${GR.shortDate(invoice.periodDate)}. ${states[invoice.status]}${invoice.payoutRef ? `, reference ${esc(invoice.payoutRef)}` : ''}</p>
           ${invoice.lines.map(l => row(`#${l.orderId} ${esc(l.description)}${l.kind === 'refund' ? ' (refund)' : ''}`, l.amount)).join('')}
-          ${row(`Commission (${invoice.commissionPercent}%)`, -invoice.commission)}<strong>${row('Payout', invoice.payout)}</strong>
+          ${row(`Commission (${GR.commissionText(invoice.commissionPercent, invoice.commissionMinimum)})`, -invoice.commission)}<strong>${row('Payout', invoice.payout)}</strong>
           <p class="no-print"><button type="button" onclick="window.print()">Print or save as PDF</button></p></section>`;
         return;
       }

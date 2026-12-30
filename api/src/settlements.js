@@ -4,7 +4,7 @@ const logger = require('./logger');
 const { getProvider } = require('./payments');
 const { notify } = require('./notifications');
 const { sendInvoice } = require('./email');
-const { getSetting } = require('./settings');
+const { commissionRule, orderCommission } = require('./commission');
 const { AdminError, audit } = require('./staff');
 const { today, addDays, zonedTime, dateOnly, DEFAULT_TIME_ZONE } = require('./dates');
 
@@ -20,6 +20,28 @@ const logEvent = (db, id, event, message, staff) => db.execute(
 // Why a vendor can't be paid now, or null.
 const blockedReason = vendor => (vendor.suspended_at ? 'The vendor is suspended' : !vendor.approved_at ? 'The vendor is not approved yet' : null);
 
+// The commission due now on each checkout, as [{ firstItem, commission }] in cents. Items picked up on different days
+// can be settled apart, so this charges only what earlier payouts didn't, and a late refund gives some back.
+async function commissionDue(db, vendorId, rows, rule) {
+  const checkouts = new Map();
+  for (const r of rows) {
+    const due = checkouts.get(r.checkout_id) || { firstItem: r.id, net: 0 };
+    due.net += cents(r.amount);
+    checkouts.set(r.checkout_id, due);
+  }
+  const ids = [...checkouts.keys()];
+  const [earlier] = await db.execute(
+    `SELECT t.checkout_id, SUM(t.amount) AS net, SUM(i.commission) AS commission FROM settlement_items i JOIN transactions t ON t.id = i.transaction_id
+     WHERE t.vendor_id = ? AND t.checkout_id IN (${ids.map(() => '?').join(',')}) GROUP BY t.checkout_id`, [vendorId, ...ids]);
+  const before = new Map(earlier.map(e => [e.checkout_id, { net: cents(e.net), commission: cents(e.commission) }]));
+  return [...checkouts].map(([id, { firstItem, net }]) => {
+    const past = before.get(id) || { net: 0, commission: 0 };
+    const change = orderCommission(past.net + net, rule) - orderCommission(past.net, rule);
+    // Never give back more than was taken.
+    return { firstItem, commission: Math.max(change, -past.commission) };
+  });
+}
+
 // An order is settled once its pickup day is over and no refund is on its way.
 async function createSettlements(periodDate) {
   const cutoff = zonedTime(addDays(periodDate, 1), '00:00', DEFAULT_TIME_ZONE);
@@ -29,7 +51,6 @@ async function createSettlements(periodDate) {
     WHERE i.transaction_id IS NULL AND t.vendor_id IS NOT NULL AND t.kind IN ('charge','refund')
       AND o.pickup_end_time < ? AND o.refund_status NOT IN ('pending','failed')`;
   const [vendors] = await pool.execute(`SELECT DISTINCT t.vendor_id ${unsettled}`, [cutoff]);
-  const standard = await getSetting('commission');
   const created = [];
   for (const { vendor_id: vendorId } of vendors) {
     const db = await pool.getConnection();
@@ -38,24 +59,33 @@ async function createSettlements(periodDate) {
       await db.beginTransaction();
       const [[vendor]] = await db.execute('SELECT * FROM vendors WHERE id = ? FOR UPDATE', [vendorId]);
       const [[existing]] = await db.execute('SELECT id FROM settlements WHERE vendor_id = ? AND period_date = ?', [vendorId, periodDate]);
-      const [rows] = vendor && !existing ? await db.execute(`SELECT t.id, t.kind, t.amount ${unsettled} AND t.vendor_id = ?`, [cutoff, vendorId]) : [[]];
+      const [rows] = vendor && !existing ? await db.execute(`SELECT t.id, t.checkout_id, t.kind, t.amount ${unsettled} AND t.vendor_id = ?`, [cutoff, vendorId]) : [[]];
       const total = kind => rows.filter(r => r.kind === kind).reduce((sum, r) => sum + cents(r.amount), 0);
       const sales = total('charge');
       const refunds = -total('refund');
       const net = sales - refunds;
       // A negative total waits and is taken off the next day's sales.
       if (rows.length && net >= 0) {
-        const percent = vendor.commission_percent === null ? standard.percent : Number(vendor.commission_percent);
-        const commission = Math.round(net * percent / 100);
+        const rule = await commissionRule(vendor);
+        const due = await commissionDue(db, vendorId, rows, rule);
+        // After late refunds, the day's commission can't be more than what is left.
+        let over = due.reduce((sum, d) => sum + d.commission, 0) - net;
+        for (const d of due) {
+          const cut = Math.max(0, Math.min(over, d.commission));
+          d.commission -= cut;
+          over -= cut;
+        }
+        const commission = due.reduce((sum, d) => sum + d.commission, 0);
+        const charged = new Map(due.map(d => [d.firstItem, d.commission]));
         const payout = net - commission;
         const heldBecause = payout > 0 && blockedReason(vendor);
         const status = payout === 0 ? 'paid' : heldBecause ? 'held' : 'pending';
         const now = new Date();
         const [result] = await db.execute(
-          `INSERT INTO settlements (vendor_id, period_date, sales, refunds, commission_percent, commission, payout, status, next_attempt_at, created_at, paid_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [vendorId, periodDate, money(sales), money(refunds), percent, money(commission), money(payout), status, now, now, payout === 0 ? now : null]);
-        await db.query('INSERT INTO settlement_items (transaction_id, settlement_id) VALUES ?', [rows.map(r => [r.id, result.insertId])]);
+          `INSERT INTO settlements (vendor_id, period_date, sales, refunds, commission_percent, commission_minimum, commission, payout, status, next_attempt_at, created_at, paid_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [vendorId, periodDate, money(sales), money(refunds), rule.percent, rule.minimum, money(commission), money(payout), status, now, now, payout === 0 ? now : null]);
+        await db.query('INSERT INTO settlement_items (transaction_id, settlement_id, commission) VALUES ?', [rows.map(r => [r.id, result.insertId, money(charged.get(r.id) || 0)])]);
         await logEvent(db, result.insertId, 'created', payout === 0 ? 'Nothing to pay out' : `$${money(payout)} to pay`);
         if (heldBecause) await logEvent(db, result.insertId, 'held', heldBecause);
         created.push(result.insertId);
@@ -129,7 +159,7 @@ async function runSettlements(now = new Date()) {
 
 const toSettlement = row => ({
   id: row.id, vendorId: row.vendor_id, vendorName: row.business_name, address: row.location, periodDate: dateOnly(row.period_date),
-  sales: Number(row.sales), refunds: Number(row.refunds), commissionPercent: Number(row.commission_percent), commission: Number(row.commission),
+  sales: Number(row.sales), refunds: Number(row.refunds), commissionPercent: Number(row.commission_percent), commissionMinimum: Number(row.commission_minimum), commission: Number(row.commission),
   payout: Number(row.payout), status: row.status, attempts: row.attempts, payoutRef: row.payout_ref, error: row.last_error, paidAt: row.paid_at, createdAt: row.created_at
 });
 

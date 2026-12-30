@@ -72,6 +72,8 @@ async function readCart(userId) {
     cart: items,
     totals: {
       subtotal: subtotal / 100,
+      // Already part of the subtotal, so it is shown but never added again.
+      serviceCharge: items.reduce((sum, i) => sum + toCents(i.serviceCharge || 0) * i.quantity, 0) / 100,
       deliveryFee: fees.delivery / 100,
       platformFee: fees.platform / 100,
       credit: credit / 100,
@@ -160,13 +162,13 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, credit_share, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
           line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
-          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(creditShares[index]), checkout.insertId]);
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index]), checkout.insertId]);
     }
     return { id: checkout.insertId, lines, credit, email: users[0].email };
   });
@@ -313,8 +315,9 @@ async function settleUnfinishedCheckouts(userId) {
 
 /* ---------- Reading orders ---------- */
 
-const ORDER_SELECT = `SELECT o.*, v.business_name, v.location, v.closing_time, v.logo_url, v.business_contact
-  FROM orders o JOIN vendors v ON v.id = o.vendor_id`;
+const ORDER_SELECT = `SELECT o.*, v.business_name, v.location, v.closing_time, v.logo_url, v.business_contact,
+    r.order_id AS rated, r.pickup_stars, r.service_stars, r.quality_stars, r.quantity_stars
+  FROM orders o JOIN vendors v ON v.id = o.vendor_id LEFT JOIN ratings r ON r.order_id = o.id`;
 
 function cancelDeadline(order) {
   const pickup = order.pickup_start_time || order.pickup_end_time;
@@ -337,9 +340,13 @@ function toOrder(row) {
     pickupLocation: row.location,
     closingTime: row.closing_time ? String(row.closing_time).slice(0, 5) : null,
     dineIn: !!row.dine_in,
+    serviceCharge: Number(row.service_charge),
     pickupStart: row.pickup_start_time,
     pickupEnd: row.pickup_end_time,
     cancelBy: deadline,
+    pickedUpAt: row.picked_up_at,
+    rating: row.rated ? { pickup: row.pickup_stars, service: row.service_stars, quality: row.quality_stars, quantity: row.quantity_stars } : null,
+    canRate: row.status === 'completed' && !row.rated,
     canCancel: ['in_progress', 'ready'].includes(row.status) && !!deadline && deadline.getTime() >= Date.now(),
     refundStatus: row.refund_status,
     refundAmount: row.refund_amount === null ? null : Number(row.refund_amount),
@@ -375,6 +382,54 @@ async function confirmReturn(userId, checkoutId) {
   const [rows] = await pool.execute('SELECT * FROM checkouts WHERE id = ? AND user_id = ?', [checkoutId, userId]);
   if (!rows.length) return null;
   return syncCheckout(rows[0]);
+}
+
+/* ---------- Pickup ---------- */
+
+// The customer slides to confirm in front of the store's staff. Only counts during the pickup window.
+async function confirmPickup(userId, orderId, now = new Date()) {
+  const load = async () => (await pool.execute(`${ORDER_SELECT} WHERE o.id = ? AND o.user_id = ?`, [orderId, userId]))[0][0];
+  // One statement checks and saves, so a cancellation at the same moment can't also go through.
+  const [updated] = await pool.execute(
+    `UPDATE orders SET status = 'completed', picked_up_at = ? WHERE id = ? AND user_id = ? AND dine_in = FALSE
+     AND status IN ('in_progress','ready') AND (pickup_start_time IS NULL OR pickup_start_time <= ?) AND pickup_end_time >= ?`,
+    [now, orderId, userId, now, now]);
+  const row = await load();
+  if (!row || row.status === 'pending_payment') throw new OrderError(404, 'Order not found');
+  if (!updated.affectedRows) {
+    if (row.dine_in) throw new OrderError(409, 'The store marks dine-in orders as served');
+    // Already picked up, such as a retry after a lost connection.
+    if (row.status === 'completed') return toOrder(row);
+    if (row.status === 'cancelled') throw new OrderError(409, 'This order was cancelled');
+    if (row.pickup_start_time && new Date(row.pickup_start_time) > now) throw new OrderError(409, 'Pickup hasn\'t opened yet');
+    throw new OrderError(409, 'The pickup window has ended. Please ask the store for help.');
+  }
+  const order = toOrder(row);
+  try {
+    await notify('vendor', row.vendor_id, { title: `Order #${orderId} was picked up`, body: `${order.quantity} x ${order.name}. The customer confirmed it.`, link: '/vendor/orders-page' });
+  } catch (error) {
+    logger.error('Order picked up, but the notification failed', error);
+  }
+  return order;
+}
+
+// Stars out of 5 for pickup (service for dine-in), quality and quantity, once per finished order. Any of them can be left out.
+async function rateOrder(userId, orderId, body) {
+  const [[order]] = await pool.execute('SELECT vendor_id, status, dine_in FROM orders WHERE id = ? AND user_id = ?', [orderId, userId]);
+  if (!order) throw new OrderError(404, 'Order not found');
+  if (order.status !== 'completed') throw new OrderError(409, `You can rate an order once ${order.dine_in ? 'it has been served' : 'you have picked it up'}`);
+  const stars = [order.dine_in ? 'service' : 'pickup', 'quality', 'quantity'].map(name => body[name] ?? null);
+  if (stars.some(s => s !== null && !(Number.isInteger(s) && s >= 1 && s <= 5))) throw new OrderError(400, 'Stars must be from 1 to 5');
+  if (stars.every(s => s === null)) throw new OrderError(400, 'Choose stars for at least one');
+  try {
+    await pool.execute(`INSERT INTO ratings (order_id, vendor_id, ${order.dine_in ? 'service_stars' : 'pickup_stars'}, quality_stars, quantity_stars, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      [orderId, order.vendor_id, ...stars, new Date()]);
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') throw new OrderError(409, 'You already rated this order');
+    throw error;
+  }
+  const [rows] = await pool.execute(`${ORDER_SELECT} WHERE o.id = ?`, [orderId]);
+  return toOrder(rows[0]);
 }
 
 /* ---------- Cancelling and refunds ---------- */
@@ -573,5 +628,5 @@ async function sweep() {
 
 module.exports = {
   OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
-  confirmReturn, listOrders, getCheckout, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
+  confirmReturn, listOrders, getCheckout, confirmPickup, rateOrder, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
 };

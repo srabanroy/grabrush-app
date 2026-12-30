@@ -2,6 +2,7 @@
 const ProductForm = (() => {
   const AISLES = ['Produce', 'Dairy & eggs', 'Bakery', 'Meat & seafood', 'Pantry', 'Frozen', 'Drinks', 'Snacks', 'Other'];
   const MIN_DAYS = 3;
+  const MIN_SERVICE = 10;
 
   const groceryFields = `
     <fieldset class="grocery-fields" hidden>
@@ -19,8 +20,8 @@ const ProductForm = (() => {
       <label>Eat at your place? <select name="dine_in_enabled"><option value="false">No, pickup only</option><option value="true">Yes, dine-in only</option></select></label>
       <label data-dine-in>Dine-in from* <input type="time" name="dine_in_start"></label>
       <label data-dine-in>Dine-in allowed until* <input type="time" name="dine_in_end"></label>
-      <label data-dine-in>Service charge or tips (%) <input type="number" name="service_charge_percent" min="0" max="50" step="0.01" value="0"></label>
-      <p class="hint" data-dine-in>These hours apply every day. We stop selling the item for the day once they end. The price customers see includes the service charge.</p>
+      <label data-dine-in>Service charge (%)* <input type="number" name="service_charge_percent" min="${MIN_SERVICE}" max="50" step="0.01" value="${MIN_SERVICE}"></label>
+      <p class="hint" data-dine-in>These hours apply every day. We stop selling the item for the day once they end. The service charge is at least ${MIN_SERVICE}%, and the price customers see includes it.</p>
       <p class="hint" data-dine-in role="status" data-breakdown></p>
     </fieldset>`;
 
@@ -56,7 +57,9 @@ const ProductForm = (() => {
       const dineIn = elements.dine_in_enabled.value === 'true';
       form.querySelector('.dine-in-fields').hidden = isGrocery;
       form.querySelectorAll('[data-dine-in]').forEach(el => { el.hidden = !dineIn; });
-      elements.dine_in_start.required = elements.dine_in_end.required = dineIn;
+      elements.dine_in_start.required = elements.dine_in_end.required = elements.service_charge_percent.required = dineIn;
+      // A hidden field must not stop the form from being sent.
+      elements.service_charge_percent.min = dineIn ? MIN_SERVICE : 0;
       grocery.hidden = !isGrocery;
       pickup.hidden = isGrocery || dineIn;
       elements.brand.required = elements.expiry_date.required = isGrocery;
@@ -103,7 +106,7 @@ const ProductForm = (() => {
       elements.dine_in_enabled.value = product.dine_in_enabled ? 'true' : 'false';
       elements.dine_in_start.value = (product.dine_in_start || '').slice(0, 5);
       elements.dine_in_end.value = (product.dine_in_end || '').slice(0, 5);
-      elements.service_charge_percent.value = Number(product.service_charge_percent) || 0;
+      elements.service_charge_percent.value = Math.max(Number(product.service_charge_percent) || 0, MIN_SERVICE);
       showSalePrice();
       refresh();
     }

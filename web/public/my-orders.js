@@ -27,6 +27,8 @@
       ${['cancelled', 'unfulfilled'].includes(order.status) ? `<p>${refundText(order)}</p>` : `<p>${order.dineIn ? `Valid for dine-in until ${GR.time(order.pickupEnd)}: ` : 'Pickup: '}<strong>${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</strong></p>`}
       <div class="my-order-bottom"><span class="my-order-price">${money(order.price)}</span>
         ${order.checkoutId ? `<a href="/order-confirmation?checkout=${order.checkoutId}">Details</a>` : ''}</div>
+      ${GRPickup.button(order)}
+      ${GRRating.line(order)}
       ${cancel ? `<div class="my-order-actions">${cancel}</div>` : ''}
     </article>`;
   }
@@ -59,5 +61,8 @@
     load();
   });
 
+  const find = id => orders.find(o => o.id === id);
+  GRPickup.wire(page, find, load);
+  GRRating.wire(page, find, load);
   load();
 })();
