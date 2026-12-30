@@ -159,6 +159,7 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 .card-meta:empty { display: none; }
 .more-info summary { width: fit-content; padding: 6px 0; font-weight: 700; cursor: pointer; }
 .more-info p { margin: 2px 0 6px; overflow-wrap: anywhere; }
+.expiry-tag { position: absolute; top: 10px; right: 10px; z-index: 1; padding: 3px 8px; border-radius: 8px; background: #c0392b; color: #fff; font-size: 12px; font-weight: 700; }
 .premium-badge { align-self: flex-start; margin: 10px 18px 0; padding: 4px 10px; border-radius: 9px; background: #fff; color: var(--pine); font-size: 14px; font-weight: 700; }
 .buy-row { display: flex; gap: 8px; margin-top: auto; padding-top: 12px; }
 .buy-row button { flex: 1; padding: 0 8px; font-size: 15px; white-space: nowrap; }
