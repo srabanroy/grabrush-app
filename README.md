@@ -465,7 +465,8 @@ before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to
   transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
 - A store that signs up itself stays hidden, and isn't paid, until an admin presses Approve store on its record. Stores an admin adds are approved already.
 - Deleting an account erases the person's details and keeps the orders and payments.
-- Referrals start on, at $5 for each person and up to 10 friends, counting both the friends' starting credit and the rewards. Admins change the rules or turn them off under Referrals and codes. Credit lowers what the customer pays, never what the vendor earns.
+- Referrals start on. When a friend someone invited picks up their first order, the inviter gets 10% off their next 3 orders, for up to 10 friends. The friend gets nothing. The discount applies at checkout by itself; the customer can remove it for one order. Admins change the percent, the number of orders and the cap, or turn referrals off, under Referrals and codes. Discounts and credit lower what the customer pays, never what the vendor earns.
+- Hunger donations: GrabRush gives 1% of its profit to fight hunger. Each customer chooses animal hunger, human hunger or both when they sign up, and can change it on `/account`. The admin dashboard shows 1% of the commission from each cause's customers for the chosen period; "both" is split in half.
 
 | Setting | What it does |
 | --- | --- |

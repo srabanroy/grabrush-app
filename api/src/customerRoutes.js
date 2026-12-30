@@ -9,7 +9,7 @@ const { getProvider } = require('./payments');
 const { pool } = require('../database');
 const { customerDashboard } = require('./insights');
 const { listNotifications, markAllRead } = require('./notifications');
-const { appReturnUrl } = require('./config');
+const { appReturnUrl, donationCauses } = require('./config');
 
 const router = express.Router();
 
@@ -174,6 +174,13 @@ router.put('/api/deal-alerts', api(async req => {
 }));
 
 router.get('/api/dashboard', api(req => customerDashboard(req.session.userId)));
+
+router.put('/api/donation-cause', api(async req => {
+  const { donationCause } = req.body;
+  if (!donationCauses.includes(donationCause)) throw new orders.OrderError(400, 'Choose animal hunger, human hunger or both');
+  await pool.execute('UPDATE users SET donation_cause = ? WHERE id = ?', [donationCause, req.session.userId]);
+  return { donationCause };
+}));
 
 /* Credit, referrals and codes */
 router.get('/api/rewards', api(req => referrals.customerRewards(req.session.userId)));

@@ -210,15 +210,16 @@ test('a new store is hidden and unpaid until an admin approves it', async () => 
   assert.deepEqual([listed.stores.length, listed.boxes.length, listed.products.length], [1, 1, 1]);
 });
 
-test('starting credit stops at the same number of friends as the reward', async () => {
-  await saveSetting('referrals', { enabled: true, referrerReward: 5, friendReward: 5, maxRewards: 2, creditDays: 30 });
+test('friends who sign up from an invite are recorded and get no credit', async () => {
+  await saveSetting('referrals', { enabled: true, percent: 10, orders: 3, maxRewards: 2, creditDays: 30 });
   const host = await h.createCustomer();
   await h.pool.query("UPDATE users SET referral_code = 'abcdef0123' WHERE id = ?", [host.id]);
   const friends = [];
   for (let i = 0; i < 5; i++) friends.push(await h.createCustomer());
   await h.pool.query("UPDATE users SET referred_by_code = 'abcdef0123' WHERE id <> ?", [host.id]);
   await Promise.all(friends.map(f => referrals.recordSignup(f.id)));
-  assert.equal((await h.one('SELECT COUNT(*) AS n FROM credits')).n, 2);
+  assert.equal((await h.one('SELECT COUNT(*) AS n FROM credits')).n, 0);
+  assert.equal((await h.one('SELECT COUNT(*) AS n FROM referrals WHERE referrer_id = ?', [host.id])).n, 5);
 });
 
 test('sign-ins are kept in the database without the usable cookie value', async () => {

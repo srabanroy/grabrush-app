@@ -2,7 +2,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
-const { baseUrl } = require('./config');
+const { baseUrl, donationCauses: DONATION_CAUSES } = require('./config');
 const { hashToken, newToken } = require('./tokens');
 const { recordSignup } = require('./referrals');
 const { createTransporter, buildVerificationLink } = require('./email');
@@ -163,7 +163,7 @@ async function finishSignup(table, email, token, fields) {
 // Registration (user & vendor)
 router.post('/register', async (req, res) => {
   try {
-    const { userType, email, password, token, name, street, city, zip, phone, businessName, businessType, location, businessContact } = req.body;
+    const { userType, email, password, token, name, street, city, zip, phone, donationCause, businessName, businessType, location, businessContact } = req.body;
     const refuse = error => answer(req, res, { status: 400, error });
     if (!isText(token) || !isText(email)) return refuse('Token and email are required');
     const vendor = userType === 'vendor';
@@ -172,11 +172,12 @@ router.post('/register', async (req, res) => {
     }
     if (vendor && !['restaurant', 'grocery'].includes(businessType)) return refuse('Choose restaurant or grocery store');
     if (!vendor && ![name, password].every(isText)) return refuse('Name, email, and password are required');
+    if (!vendor && !DONATION_CAUSES.includes(donationCause)) return refuse('Choose where your share of our hunger donation goes');
 
     const hashedPassword = await bcrypt.hash(password, 10);
     const id = vendor
       ? await finishSignup('vendors', email, token, { business_name: businessName, business_type: businessType, password: hashedPassword, location, business_contact: businessContact })
-      : await finishSignup('users', email, token, { name, password: hashedPassword, street: street || null, city: city || null, zip: zip || null, phone: phone || null });
+      : await finishSignup('users', email, token, { name, password: hashedPassword, street: street || null, city: city || null, zip: zip || null, phone: phone || null, donation_cause: donationCause });
     if (!id) return refuse('This link has expired or was already used. Ask for a new one at /verify-email');
 
     if (!vendor) await recordSignup(id).catch(error => logger.error('Recording the referral failed', error));

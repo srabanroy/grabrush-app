@@ -5,7 +5,8 @@ const config = require('./config');
 const DEFAULTS = {
   // GrabRush's share of a vendor's sales, unless that vendor has a rate of its own.
   commission: { percent: config.commissionPercent, minimum: config.commissionMinimum },
-  referrals: { enabled: true, referrerReward: 5, friendReward: 5, maxRewards: 10, creditDays: 60 }
+  // A friend's first order earns the inviter `percent` off their next `orders` orders. creditDays is how long returned credit lasts.
+  referrals: { enabled: true, percent: 10, orders: 3, maxRewards: 10, creditDays: 60 }
 };
 
 async function getSetting(name) {

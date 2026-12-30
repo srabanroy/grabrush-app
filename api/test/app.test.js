@@ -93,8 +93,12 @@ test('signing up from the app answers in JSON and keeps the referral code', asyn
   const missing = await call('POST', '/register', { body: { email: 'new@test.local', token } });
   assert.deepEqual(missing.data, { success: false, error: 'Name, email, and password are required' });
 
-  const done = await call('POST', '/register', { body: { email: 'new@test.local', token, name: 'Nia', password: PASSWORD } });
+  const noCause = await call('POST', '/register', { body: { email: 'new@test.local', token, name: 'Nia', password: PASSWORD, donationCause: 'cats' } });
+  assert.deepEqual(noCause.data, { success: false, error: 'Choose where your share of our hunger donation goes' });
+
+  const done = await call('POST', '/register', { body: { email: 'new@test.local', token, name: 'Nia', password: PASSWORD, donationCause: 'animal' } });
   assert.equal(done.status, 200);
+  assert.equal((await h.one("SELECT donation_cause FROM users WHERE email = 'new@test.local'")).donation_cause, 'animal');
   assert.equal(done.data.message, 'You are all set. Please sign in.');
   assert.ok(await signIn('new@test.local'));
 });

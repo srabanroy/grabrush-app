@@ -251,13 +251,13 @@ test('credit held by an unpaid Stripe checkout comes back', async () => {
   assert.equal(await credits.balance(h.pool, customer.id), 300);
 });
 
-test('referrals reward both people, once, up to the cap', async () => {
+test('a friend\'s first order earns the inviter 10% off 3 orders, once, up to the cap', async () => {
   await signIn();
   const { enabled, rules } = (await asCustomer('GET', '/api/rewards')).data;
-  assert.deepEqual([enabled, rules.referrerReward, rules.friendReward, rules.maxRewards], [true, 5, 5, 10]);
+  assert.deepEqual([enabled, rules.percent, rules.orders, rules.maxRewards], [true, 10, 3, 10]);
   assert.equal((await asAdmin('PUT', '/rewards/rules', { ...rules, enabled: false })).status, 200);
   assert.equal((await asCustomer('GET', '/api/rewards')).data.link, null);
-  await saveSetting('referrals', { enabled: true, referrerReward: 5, friendReward: 3, maxRewards: 1, creditDays: 30 });
+  await saveSetting('referrals', { enabled: true, percent: 10, orders: 3, maxRewards: 1, creditDays: 30 });
   const { link } = (await asCustomer('GET', '/api/rewards')).data;
   const code = link.split('/').pop();
   const friends = [await h.createCustomer(), await h.createCustomer()];
@@ -265,13 +265,18 @@ test('referrals reward both people, once, up to the cap', async () => {
     await h.pool.query('UPDATE users SET referred_by_code = ? WHERE id = ?', [code, friend.id]);
     await referrals.recordSignup(friend.id);
     await referrals.recordSignup(friend.id);
-    assert.equal(await credits.balance(h.pool, friend.id), index === 0 ? 300 : 0, 'the starting credit has the same cap');
+    assert.equal(await credits.balance(h.pool, friend.id), 0, 'the friend gets nothing');
   }
+  const earned = () => h.pool.query('SELECT code, percent, max_uses, created_by FROM customer_promos WHERE user_id = ?', [customer.id]).then(([rows]) => rows);
   await referrals.rewardReferrals();
-  assert.equal(await credits.balance(h.pool, customer.id), 0, 'nothing until a pickup');
+  assert.deepEqual(await earned(), [], 'nothing until a pickup');
   for (const friend of friends) await pickedUp((await buy(friend.id)).id);
   await Promise.all([referrals.rewardReferrals(), referrals.rewardReferrals()]);
-  assert.equal(await credits.balance(h.pool, customer.id), 500);
+  const promos = await earned();
+  assert.equal(promos.length, 1);
+  assert.deepEqual([Number(promos[0].percent), promos[0].max_uses, promos[0].created_by], [10, 3, 'Referral']);
+  assert.equal(await credits.balance(h.pool, customer.id), 0, 'no more cash reward');
+  assert.equal((await asCustomer('GET', '/api/rewards')).data.discountedOrdersLeft, 3);
   const { totals } = (await asAdmin('GET', '/rewards')).data;
   assert.deepEqual([totals.joined, totals.rewarded, totals.capped], [2, 1, 1]);
 });
@@ -342,6 +347,10 @@ test('the dashboard adds up sales, income and orders, and hides money from suppo
   assert.deepEqual([insights.sales, insights.orders, insights.averageOrder, insights.buyers, insights.returningBuyers], [40, 2, 20, 1, 1]);
   // Two $1 platform fees, the third came back. 10% of $40, less the $2 credit.
   assert.deepEqual(insights.income, { fees: 2, commission: 4, credit: 2, total: 4 });
+  // 1% of the $4 commission. "both" splits it in half.
+  assert.deepEqual(insights.donations, { animal: 0, human: 0, notChosen: 0.04 });
+  await h.pool.query("UPDATE users SET donation_cause = 'both' WHERE id = ?", [customer.id]);
+  assert.deepEqual((await asAdmin('GET', '/insights?days=7')).data.insights.donations, { animal: 0.02, human: 0.02, notChosen: 0 });
   assert.deepEqual(insights.outcomes, { done: 1, waiting: 1, missed: 0, notServed: 0, cancelled: 1 });
   assert.deepEqual(insights.topStores, [{ id: vendor.id, name: 'Corner Bakery', orders: 2, sales: 40, rating: 2 }]);
   assert.equal(insights.byDay.length, 7);
@@ -350,7 +359,7 @@ test('the dashboard adds up sales, income and orders, and hides money from suppo
 
   const seen = (await asSupport('GET', '/insights?days=7')).data.insights;
   assert.equal(seen.orders, 2);
-  for (const field of ['sales', 'salesBefore', 'averageOrder', 'income', 'byDay', 'failedRefunds']) assert.equal(field in seen, false, field);
+  for (const field of ['sales', 'salesBefore', 'averageOrder', 'income', 'donations', 'byDay', 'failedRefunds']) assert.equal(field in seen, false, field);
   assert.equal('sales' in seen.topStores[0], false);
 
   await h.pool.query('UPDATE orders SET created_at = created_at - INTERVAL 8 DAY WHERE id = ?', [first.id]);

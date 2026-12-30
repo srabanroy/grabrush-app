@@ -30,12 +30,19 @@
   }
 
   function creditCard({ credit, invite }) {
-    const reward = invite && (invite.friendReward > 0 ? `They start with ${money(invite.friendReward)}, and you` : 'You');
     return `<section class="my-order"><p>Your credit</p><p class="reward-balance">${money(credit)}</p><p>It comes off your next order automatically.</p>
-      ${invite ? `<h2 style="margin-top:18px">Invite a friend</h2><p>${reward} get ${money(invite.referrerReward)} once they pick up their first order. This is for your first ${invite.maxRewards} friends.</p>
+      ${invite ? `<h2 style="margin-top:18px">Invite a friend</h2><p>When they pick up their first order, you get ${invite.percent}% off your next ${invite.orders} orders. This is for your first ${invite.maxRewards} friends.</p>
         <div class="invite-row"><input id="inviteLink" aria-label="Your invite link" value="${esc(invite.link)}" readonly>
           <button type="button" id="shareInvite">${navigator.share ? 'Share' : 'Copy'}</button></div>
-        ${invite.joined ? `<p>${invite.joined} joined, ${money(invite.earned)} earned</p>` : ''}` : ''}</section>`;
+        ${invite.joined ? `<p>${invite.joined} joined${invite.discountedOrdersLeft ? `, ${invite.discountedOrdersLeft} discounted order${invite.discountedOrdersLeft === 1 ? '' : 's'} left` : ''}</p>` : ''}` : ''}</section>`;
+  }
+
+  const CAUSES = [['animal', 'Animal hunger'], ['human', 'Human hunger'], ['both', 'Both']];
+  function donationCard({ donationCause }) {
+    return `<section class="my-order"><h2>Your hunger donation</h2>
+      <p>We give 1% of our profit to fight hunger. ${donationCause ? 'Your share goes to:' : 'Choose where your share goes:'}</p>
+      <div role="radiogroup" aria-label="Where your share goes">${CAUSES.map(([value, label]) =>
+        `<label class="check-row"><input type="radio" name="donationCause" value="${value}" ${donationCause === value ? 'checked' : ''}> ${label}</label>`).join('')}</div></section>`;
   }
 
   const labels = { in_progress: 'Being prepared', ready: 'Ready', completed: 'Picked up', cancelled: 'Cancelled', unfulfilled: 'Not fulfilled' };
@@ -46,12 +53,20 @@
   async function load() {
     try {
       data = await request('/api/dashboard');
-      root.innerHTML = savedCard() + nextCard(data) + creditCard(data)
+      root.innerHTML = savedCard() + nextCard(data) + creditCard(data) + donationCard(data)
         + (data.recent.length ? `<div class="section-header section-title"><h2>Recent orders</h2><a href="/my-orders" class="see-all-link">See all</a></div><div style="margin-top:12px">${data.recent.map(orderCard).join('')}</div>` : '');
     } catch (error) {
       root.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`;
     }
   }
+
+  root.addEventListener('change', async e => {
+    if (e.target.name !== 'donationCause') return;
+    try {
+      ({ donationCause: data.donationCause } = await request('/api/donation-cause', { method: 'PUT', body: { donationCause: e.target.value } }));
+      toast('Saved');
+    } catch (error) { toast(error.message, true); load(); }
+  });
 
   root.addEventListener('click', async e => {
     if (e.target.id !== 'shareInvite') return;
