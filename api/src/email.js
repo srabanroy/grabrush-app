@@ -72,7 +72,7 @@ async function sendOrderConfirmation(checkout) {
     $${o.price.toFixed(2)}${o.serviceCharge > 0 ? `, including a $${o.serviceCharge.toFixed(2)} service charge` : ''}</p>`).join('');
   await send(checkout.email, 'Your GrabRush order is confirmed', `
     <h2>Order confirmed</h2><p>Show the order number at the counter.</p>${orders}
-    <p>${checkout.credit ? `GrabRush credit used: $${checkout.credit.toFixed(2)}<br>` : ''}Total paid: <strong>$${checkout.total.toFixed(2)}</strong></p>
+    <p>${checkout.discount ? `Promo discount: $${checkout.discount.toFixed(2)}<br>` : ''}${checkout.credit ? `GrabRush credit used: $${checkout.credit.toFixed(2)}<br>` : ''}Total paid: <strong>$${checkout.total.toFixed(2)}</strong></p>
     <p><strong>${escapeHtml(checkout.latePickupPolicy)}</strong></p>
     <p><a href="${config.baseUrl()}/my-orders">See your orders</a></p>`);
 }

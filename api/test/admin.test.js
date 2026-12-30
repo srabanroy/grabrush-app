@@ -417,3 +417,15 @@ test('each store pays one commission per checkout, even when items are settled o
   await pickedUp((await buy(customer.id, { price: 40 })).id);
   assert.deepEqual(await settle(), [[vendor.id, 40, 23, 1.5, 15.5]]);
 });
+
+test('an admin gives one customer a promo code, it is logged and the customer is told', async () => {
+  const give = (as, body) => as('POST', `/contacts/customer/${customer.id}/promos`, { code: 'thanks-15', percent: 15, maxUses: 3, ...body });
+  assert.equal((await give(asSupport)).status, 403);
+  assert.equal((await give(asAdmin, { percent: 0 })).status, 400);
+  assert.equal((await give(asAdmin)).status, 200);
+  assert.equal((await give(asAdmin)).status, 409);
+  const { contact } = (await asAdmin('GET', `/contacts/customer/${customer.id}`)).data;
+  assert.deepEqual(contact.promos, [{ code: 'THANKS-15', percent: 15, uses: 0, maxUses: 3 }]);
+  assert.ok(await h.one("SELECT 1 FROM audit_log WHERE action = 'promo.grant'"));
+  assert.ok(await h.one("SELECT 1 FROM notifications WHERE recipient_type = 'customer' AND recipient_id = ? AND title = 'You have a promo code'", [customer.id]));
+});

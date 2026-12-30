@@ -30,7 +30,7 @@ function createStripeProvider(stripe) {
     needsPayoutAccount: true,
     async createPayment({ checkoutId, email, lines, creditCents = 0 }) {
       const coupon = creditCents > 0 && await stripe.coupons.create(
-        { amount_off: creditCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: 'GrabRush credit' },
+        { amount_off: creditCents, currency: 'usd', duration: 'once', max_redemptions: 1, name: 'GrabRush discount' },
         { idempotencyKey: `credit-${checkoutId}` });
       const session = await stripe.checkout.sessions.create({
         mode: 'payment',

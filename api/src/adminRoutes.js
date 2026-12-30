@@ -235,6 +235,10 @@ router.get('/api/contacts/:type/:id', api('accounts.view', async (req, staff) =>
       ? { street: row.street, city: row.city, zip: row.zip, credit: await credits.balance(pool, id) / 100 }
       : { location: row.location, businessType: row.business_type, approved: !!row.approved_at })
   };
+  if (kind.type === 'customer' && can(staff, 'rewards')) {
+    const [promos] = await pool.execute('SELECT code, percent, uses, max_uses FROM customer_promos WHERE user_id = ? ORDER BY id DESC', [id]);
+    contact.promos = promos.map(p => ({ code: p.code, percent: Number(p.percent), uses: p.uses, maxUses: p.max_uses }));
+  }
   if (kind.type === 'vendor' && can(staff, 'settlements')) {
     Object.assign(contact, { commissionPercent: row.commission_percent === null ? null : Number(row.commission_percent), defaultCommission: (await getSetting('commission')).percent, commissionMinimum: (await commissionRule(row)).minimum, payoutAccount: row.payout_account });
   }
@@ -310,6 +314,25 @@ router.post('/api/contacts/vendor/:id/approve', api('accounts.manage', async (re
   if (!result.affectedRows) throw new AdminError(409, 'This store is already approved or hasn\'t finished signing up');
   await audit(staff, 'account.approve', 'vendor', id);
   await notify('vendor', id, { title: 'Your store is approved', body: 'Customers can now see and buy your items.', link: '/vendor/products-page' });
+  return {};
+}));
+
+router.post('/api/contacts/customer/:id/promos', api('rewards', async (req, staff) => {
+  const id = idFrom(req);
+  const code = text(req.body.code, 'Code', 30).toUpperCase();
+  if (!/^[A-Z0-9-]{4,30}$/.test(code)) throw new AdminError(400, 'Codes use 4 to 30 letters, numbers and dashes');
+  const percent = number(req.body.percent, 'Discount', 1, 100);
+  const maxUses = Math.round(number(req.body.maxUses, 'Number of uses', 1, 1000));
+  const [[customer]] = await pool.execute("SELECT id FROM users WHERE id = ? AND email NOT LIKE 'deleted-%@deleted.invalid'", [id]);
+  if (!customer) throw new AdminError(404, 'Account not found');
+  try {
+    await pool.execute('INSERT INTO customer_promos (user_id, code, percent, max_uses, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, code, percent.toFixed(2), maxUses, staff.name, new Date()]);
+  } catch (error) {
+    if (error.code === 'ER_DUP_ENTRY') throw new AdminError(409, 'This customer already has that code');
+    throw error;
+  }
+  await audit(staff, 'promo.grant', 'customer', id, { code, percent, maxUses });
+  await notify('customer', id, { title: 'You have a promo code', body: `Use ${code} for ${percent}% off at checkout.`, link: '/cart' });
   return {};
 }));
 

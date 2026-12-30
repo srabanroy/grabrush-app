@@ -52,7 +52,7 @@ async function stopApp() {
 async function resetData() {
   // These two refuse DELETE, so only emptying the whole table works.
   for (const table of ['transactions', 'audit_log']) await pool.query(`TRUNCATE ${table}`);
-  for (const table of ['settlement_events', 'settlement_items', 'settlements', 'promo_claims', 'promo_offers', 'referrals', 'credits', 'support_threads', 'email_log',
+  for (const table of ['settlement_events', 'settlement_items', 'settlements', 'customer_promos', 'promo_claims', 'promo_offers', 'referrals', 'credits', 'support_threads', 'email_log',
     'contact_notes', 'contact_tags', 'sessions', 'app_settings', 'staff', 'notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
     await pool.query(`DELETE FROM ${table}`);
   }

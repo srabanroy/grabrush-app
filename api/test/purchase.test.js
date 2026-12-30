@@ -174,7 +174,7 @@ test('a failed refund is kept and retried', async () => {
 
 function fakeStripe() {
   const sessions = new Map();
-  const calls = { refunds: [], created: [] };
+  const calls = { refunds: [], created: [], coupons: [] };
   const client = {
     checkout: { sessions: {
       create: async (params, options) => {
@@ -186,6 +186,7 @@ function fakeStripe() {
       retrieve: async id => sessions.get(id),
       expire: async id => Object.assign(sessions.get(id), { status: 'expired' })
     } },
+    coupons: { create: async params => { calls.coupons.push(params); return { id: `co_${calls.coupons.length}` }; } },
     refunds: { create: async (params, options) => { calls.refunds.push({ params, options }); return { id: `re_${calls.refunds.length}` }; } },
     webhooks: { constructEvent: (body, signature) => { if (signature !== 'good') throw new Error('bad'); return JSON.parse(body); } }
   };
@@ -388,4 +389,51 @@ test('customers see a store\'s average once 5 orders are rated, with no names', 
   assert.deepEqual(data.stores[0].rating, expected);
   assert.deepEqual(data.boxes[0].vendorRating, expected);
   assert.deepEqual((await asCustomer('GET', `/api/stores/${vendor.id}`)).data.store.rating, expected);
+});
+
+test('a promo code takes a percent off the items, GrabRush pays it, and cancelling gives back only what was paid', async () => {
+  await h.pool.query('DELETE FROM customer_promos');
+  await h.pool.query('DELETE FROM credits');
+  await h.pool.query("INSERT INTO customer_promos (user_id, code, percent, max_uses, created_by, created_at) VALUES (?, 'SAVE25', 25, 2, 'test', UTC_TIMESTAMP())", [customer.id]);
+  const id = await h.createBox(vendor.id, { startsIn: 3.1, price: 10 });
+  await add(id, 2);
+
+  const cart = (await asCustomer('GET', '/api/cart?promo=save25')).data;
+  assert.deepEqual(cart.promos, [{ code: 'SAVE25', percent: 25, usesLeft: 2 }]);
+  assert.deepEqual(cart.totals.promo, { code: 'SAVE25', percent: 25, amount: 5 });
+  assert.equal(cart.totals.total, 16); // 20 - 5 + 1 platform fee
+  assert.equal((await asCustomer('GET', '/api/cart?promo=NOPE')).status, 404);
+
+  const { status, data } = await confirm({ promo: 'save25', expectedTotal: 16 });
+  assert.equal(status, 200);
+  const checkout = (await asCustomer('GET', `/api/checkouts/${data.checkoutId}`)).data.checkout;
+  assert.equal(checkout.discount, 5);
+  assert.equal(checkout.total, 16);
+  assert.equal(checkout.orders[0].price, 20, 'the store still sells at full price');
+  assert.equal(Number((await h.one('SELECT SUM(amount) AS s FROM transactions')).s), 16);
+  assert.equal((await h.one("SELECT uses FROM customer_promos WHERE code = 'SAVE25'")).uses, 1);
+
+  const cancelled = (await asCustomer('POST', `/api/orders/${checkout.orders[0].id}/cancel`)).data.order;
+  assert.equal(cancelled.refundAmount, 16);
+  assert.equal(Number((await h.one('SELECT COALESCE(SUM(remaining), 0) AS s FROM credits WHERE user_id = ?', [customer.id])).s), 0, 'the discount is not turned into credit');
+  assert.equal(Number((await h.one('SELECT SUM(amount) AS s FROM transactions')).s), 0);
+
+  await h.pool.query("UPDATE customer_promos SET uses = max_uses WHERE code = 'SAVE25'");
+  await add(id, 1);
+  assert.equal((await confirm({ promo: 'SAVE25' })).status, 404);
+});
+
+test('Stripe: an abandoned payment gives the promo use back', async () => {
+  await h.pool.query('DELETE FROM customer_promos');
+  await h.pool.query("INSERT INTO customer_promos (user_id, code, percent, max_uses, created_by, created_at) VALUES (?, 'ONCE10', 10, 1, 'test', UTC_TIMESTAMP())", [customer.id]);
+  const stripe = fakeStripe();
+  payments.setProvider(payments.createStripeProvider(stripe.client));
+  await add(await h.createBox(vendor.id, { price: 10 }), 1);
+  assert.equal((await confirm({ promo: 'ONCE10' })).status, 200);
+  assert.equal(stripe.calls.coupons[0].amount_off, 100);
+  assert.deepEqual(stripe.calls.created[0].params.discounts, [{ coupon: 'co_1' }]);
+  assert.equal((await h.one("SELECT uses FROM customer_promos WHERE code = 'ONCE10'")).uses, 1);
+  await h.pool.query('UPDATE checkouts SET created_at = ?', [new Date(Date.now() - h.HOUR)]);
+  await orders.sweep();
+  assert.equal((await h.one("SELECT uses FROM customer_promos WHERE code = 'ONCE10'")).uses, 0);
 });

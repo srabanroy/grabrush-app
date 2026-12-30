@@ -45,6 +45,7 @@
       <div class="my-order">
         <div class="order-details-title">Payment</div>
         ${fee('Subtotal', checkout.subtotal)}${fee('Delivery fee', checkout.deliveryFee)}${fee('Platform fee', checkout.platformFee)}
+        ${checkout.discount > 0 ? `<div class="detail-row"><span class="detail-label">Promo discount</span><span class="detail-value">−${money(checkout.discount)}</span></div>` : ''}
         ${checkout.credit > 0 ? `<div class="detail-row"><span class="detail-label">Credit used</span><span class="detail-value">−${money(checkout.credit)}</span></div>` : ''}
         <div class="detail-row"><span class="detail-label">Total paid</span><span class="detail-value"><strong>${money(checkout.total)}</strong></span></div>
       </div>
