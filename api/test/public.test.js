@@ -35,7 +35,7 @@ test('the API says who is signed in', async () => {
   assert.deepEqual(signedOut, { success: true, signedIn: false, userType: null, userName: null, staff: false });
   const vendor = await helpers.createVendor('Corner Bakery');
   const { data } = await (await helpers.login(vendor.email))('GET', '/api/session');
-  assert.deepEqual(data, { success: true, signedIn: true, userType: 'vendor', userName: 'Corner Bakery', staff: false });
+  assert.deepEqual(data, { success: true, signedIn: true, userType: 'vendor', userName: 'Corner Bakery', staff: false, businessType: 'restaurant' });
 });
 
 test('the web app answers clearly when the API is down', async () => {

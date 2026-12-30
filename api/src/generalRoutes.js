@@ -9,9 +9,12 @@ const uploadAvatar = photoUpload('avatar', 'avatars', 2);
 // Who is signed in. The web app uses this to decide which pages to show.
 router.get('/api/session', async (req, res, next) => {
   try {
+    const vendor = req.session.userId && req.session.userType === 'vendor'
+      && (await executeQuery('SELECT business_type FROM vendors WHERE id = ?', [req.session.userId])).data?.[0];
     res.json({
       success: true, signedIn: !!req.session.userId, userType: req.session.userType || null,
-      userName: req.session.userName || null, staff: !!(await currentStaff(req))
+      userName: req.session.userName || null, staff: !!(await currentStaff(req)),
+      ...(vendor ? { businessType: vendor.business_type } : {})
     });
   } catch (error) { next(error); }
 });

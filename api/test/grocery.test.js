@@ -10,7 +10,7 @@ before(async () => {
   await h.startApp();
   await h.resetData();
   customer = await h.createCustomer();
-  vendor = await h.createVendor('Green Basket');
+  vendor = await h.createVendor('Green Basket', 'grocery');
   asCustomer = await h.login(customer.email);
   asVendor = await h.login(vendor.email);
 });
@@ -47,14 +47,14 @@ test('groceries need a brand and at least 3 days before they expire', async () =
     const response = await publish(change);
     assert.equal(response.status, 400, JSON.stringify(change));
   }
-  assert.equal((await publish({ category: 'deals', expiry_date: '', brand: '' })).status, 201, 'other products are unaffected');
+  assert.match((await publish({ category: 'deals', expiry_date: '', brand: '' })).data.error, /only list groceries/);
 });
 
 test('editing cannot get around the expiry rule', async () => {
   const { id } = (await publish()).data.data;
   assert.equal((await asVendor('PUT', `/vendor/products/${id}`, { expiry_date: inDays(1) })).status, 400);
   assert.equal((await asVendor('PUT', `/vendor/products/${id}`, { quantity: 2 })).status, 200);
-  const other = (await publish({ category: 'deals', expiry_date: '', brand: '' })).data.data.id;
+  const other = await h.createProduct(vendor.id); // listed before stores had to pick a type
   assert.equal((await asVendor('PUT', `/vendor/products/${other}`, { category: 'grocery' })).status, 400);
 });
 

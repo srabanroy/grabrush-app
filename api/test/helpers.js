@@ -68,11 +68,11 @@ async function createCustomer() {
   return { id: result.insertId, email };
 }
 
-async function createVendor(name = 'Corner Bakery') {
+async function createVendor(name = 'Corner Bakery', type = 'restaurant') {
   const email = `vendor${++counter}@test.local`;
   const [result] = await pool.execute(
-    `INSERT INTO vendors (business_name, email, password, location, business_contact, closing_time, is_verified, approved_at)
-     VALUES (?, ?, ?, '12 Main St, Austin, TX', '512-555-0100', '22:00', TRUE, UTC_TIMESTAMP())`, [name, email, passwordHash]);
+    `INSERT INTO vendors (business_name, business_type, email, password, location, business_contact, closing_time, is_verified, approved_at)
+     VALUES (?, ?, ?, ?, '12 Main St, Austin, TX', '512-555-0100', '22:00', TRUE, UTC_TIMESTAMP())`, [name, type, email, passwordHash]);
   return { id: result.insertId, email };
 }
 

@@ -59,6 +59,21 @@ function dineInError(product) {
   return null;
 }
 
+const storeType = async vendorId => (await executeQuery('SELECT business_type FROM vendors WHERE id = ?', [vendorId])).data?.[0]?.business_type;
+
+// Grocery stores list only groceries; restaurants list everything else. Says what is wrong, or null.
+function kindError(product, businessType) {
+  if (businessType === 'grocery' && !isGrocery(product)) return 'Grocery stores can only list groceries';
+  if (businessType !== 'grocery' && isGrocery(product)) return 'Restaurants can\'t list groceries';
+  return null;
+}
+
+// Mystery boxes are for restaurants only.
+async function restaurantsOnly(req, res, next) {
+  if (await storeType(req.session.userId) === 'grocery') return res.status(403).json({ success: false, error: 'Mystery boxes are for restaurants' });
+  next();
+}
+
 // Says what stops a grocery item from being listed, or null.
 function groceryError(product, timeZone) {
   if (!isGrocery(product)) return null;
@@ -126,7 +141,8 @@ router.post('/products',
       const { image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today } = req.body;
       const grocery = isGrocery(req.body);
       const { brand, size, grocery_type, expiry_date } = grocery ? req.body : {};
-      const windowError = pickupWindowError(pickup_start_time, pickup_end_time)
+      const windowError = kindError(req.body, await storeType(vendorId))
+        || pickupWindowError(pickup_start_time, pickup_end_time)
         || dineInError(req.body)
         || groceryError(req.body, await storeTimeZone(vendorId, req.body.time_zone));
       const dineIn = normalizeBoolean(req.body.dine_in_enabled);
@@ -185,7 +201,9 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
-    let windowError = pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
+    // Checked only on a change, so items listed before stores picked a type can still be edited.
+    let windowError = (req.body.category !== undefined && req.body.category !== existingProduct.category && kindError({ ...existingProduct, ...req.body }, await storeType(vendorId)))
+      || pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
     if (!windowError) windowError = dineInError({ ...existingProduct, ...req.body });
     if (!windowError && ['category', 'brand', 'expiry_date'].some(f => req.body[f] !== undefined)) {
       windowError = groceryError({ ...existingProduct, ...req.body }, await storeTimeZone(vendorId, req.body.time_zone));
@@ -286,6 +304,7 @@ router.get('/catalog', requireVendor, async (req, res) => {
 // Create mystery box
 router.post('/mystery-boxes',
   requireVendor,
+  restaurantsOnly,
   [
     body('product_ids').isArray({ min: 1 }).withMessage('Choose at least one product for the box'),
     body('title').optional({ checkFalsy: true }).trim().isLength({ max: 200 }).withMessage('Title is too long'),
@@ -347,7 +366,7 @@ router.get('/mystery-boxes/status', requireVendor, async (req, res) => {
   res.json({ success: true, enabled: !!result.data[0].accepts_mystery_boxes });
 });
 
-router.put('/mystery-boxes/status', requireVendor, async (req, res) => {
+router.put('/mystery-boxes/status', requireVendor, restaurantsOnly, async (req, res) => {
   if (typeof req.body.enabled !== 'boolean') return res.status(400).json({ success: false, error: 'enabled must be true or false' });
   const result = await executeQuery('UPDATE vendors SET accepts_mystery_boxes = ? WHERE id = ?', [req.body.enabled ? 1 : 0, req.session.userId]);
   if (!result.success) return res.status(500).json({ success: false, error: 'Failed to update status' });
@@ -552,11 +571,10 @@ router.get('/account/summary', requireVendor, async (req, res) => {
   }
 });
 
-// Update what customers see about the store
+// Update what customers see about the store. Only admins change restaurant or grocery.
 router.put('/account', requireVendor, [
   body('location').trim().notEmpty().withMessage('Address is required').isLength({ max: 200 }),
   body('business_contact').trim().notEmpty().withMessage('Phone is required').isLength({ max: 20 }).withMessage('Phone is too long'),
-  body('business_type').isIn(['restaurant', 'grocery']).withMessage('Choose restaurant or grocery'),
   body('closing_time').optional({ checkFalsy: true }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Closing time is not valid'),
   body('dine_in_refund_percent').optional().isInt({ min: config.minDineInRefundPercent, max: 100 }).withMessage(`Dine-in refund must be between ${config.minDineInRefundPercent} and 100 percent`),
   body('logo_url').optional({ checkFalsy: true }).custom(value => isImageUrl(value) || PHOTO_URL.test(value)).withMessage('Logo URL must start with http:// or https://'),
@@ -565,11 +583,11 @@ router.put('/account', requireVendor, [
 ], async (req, res) => {
   const errors = validationResult(req);
   if (!errors.isEmpty()) return res.status(400).json({ success: false, error: errors.array()[0].msg });
-  const { location, business_contact, business_type, closing_time, logo_url, lat, lng } = req.body;
+  const { location, business_contact, closing_time, logo_url, lat, lng } = req.body;
   const hasPoint = lat !== undefined && lat !== null && lat !== '' && lng !== undefined && lng !== null && lng !== '';
   const result = await executeQuery(
-    'UPDATE vendors SET location = ?, business_contact = ?, business_type = ?, closing_time = ?, logo_url = ?, lat = ?, lng = ?, dine_in_refund_percent = COALESCE(?, dine_in_refund_percent) WHERE id = ?',
-    [location, business_contact, business_type, closing_time || null, logo_url || null, hasPoint ? lat : null, hasPoint ? lng : null, req.body.dine_in_refund_percent ?? null, req.session.userId]);
+    'UPDATE vendors SET location = ?, business_contact = ?, closing_time = ?, logo_url = ?, lat = ?, lng = ?, dine_in_refund_percent = COALESCE(?, dine_in_refund_percent) WHERE id = ?',
+    [location, business_contact, closing_time || null, logo_url || null, hasPoint ? lat : null, hasPoint ? lng : null, req.body.dine_in_refund_percent ?? null, req.session.userId]);
   if (!result.success) return res.status(500).json({ success: false, error: 'Failed to save' });
   res.json({ success: true });
 });
