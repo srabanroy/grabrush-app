@@ -65,5 +65,7 @@ module.exports = {
   lowStockThreshold: 2,
   // How long stock stays reserved for an unpaid checkout. Stripe's minimum is 30 minutes.
   checkoutHoldMinutes: 31,
-  latePickupPolicy: 'Late pickup will result in no food or refund.'
+  latePickupPolicy: 'Late pickup will result in no food or refund.',
+  // Where a customer can send their share of the 1% of profit GrabRush gives to fight hunger.
+  donationCauses: ['animal', 'human', 'both']
 };

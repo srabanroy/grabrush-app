@@ -399,8 +399,9 @@ test('a promo code takes a percent off the items, GrabRush pays it, and cancelli
   await add(id, 2);
 
   const cart = (await asCustomer('GET', '/api/cart?promo=save25')).data;
-  assert.deepEqual(cart.promos, [{ code: 'SAVE25', percent: 25, usesLeft: 2 }]);
-  assert.deepEqual(cart.totals.promo, { code: 'SAVE25', percent: 25, amount: 5 });
+  assert.deepEqual(cart.promos, [{ code: 'SAVE25', percent: 25, usesLeft: 2, referral: false }]);
+  assert.deepEqual(cart.totals.promo, { code: 'SAVE25', percent: 25, amount: 5, referral: false });
+  assert.equal((await asCustomer('GET', '/api/cart')).data.totals.promo, null, 'an admin code is never applied by itself');
   assert.equal(cart.totals.total, 16); // 20 - 5 + 1 platform fee
   assert.equal((await asCustomer('GET', '/api/cart?promo=NOPE')).status, 404);
 
@@ -421,6 +422,32 @@ test('a promo code takes a percent off the items, GrabRush pays it, and cancelli
   await h.pool.query("UPDATE customer_promos SET uses = max_uses WHERE code = 'SAVE25'");
   await add(id, 1);
   assert.equal((await confirm({ promo: 'SAVE25' })).status, 404);
+});
+
+test('a discount earned by a referral applies by itself for 3 orders, and "none" skips it', async () => {
+  await h.pool.query('DELETE FROM customer_promos');
+  await h.pool.query('DELETE FROM credits');
+  await h.pool.query("INSERT INTO customer_promos (user_id, code, percent, max_uses, created_by, created_at) VALUES (?, 'FRIEND1', 10, 3, 'Referral', UTC_TIMESTAMP())", [customer.id]);
+  const id = await h.createBox(vendor.id, { startsIn: 3.1, price: 10, quantity: 10 });
+
+  await add(id, 1);
+  assert.deepEqual((await asCustomer('GET', '/api/cart')).data.totals.promo, { code: 'FRIEND1', percent: 10, amount: 1, referral: true });
+  assert.equal((await asCustomer('GET', '/api/cart?promo=none')).data.totals.promo, null);
+  // Skipped orders don't use it up.
+  assert.equal((await confirm({ promo: 'none', expectedTotal: 11 })).status, 200);
+  for (let i = 0; i < 4; i++) {
+    await add(id, 1);
+    const { data } = await confirm();
+    const checkout = (await asCustomer('GET', `/api/checkouts/${data.checkoutId}`)).data.checkout;
+    assert.equal(checkout.discount, i < 3 ? 1 : 0, `order ${i + 1}`);
+  }
+  assert.equal((await h.one("SELECT uses FROM customer_promos WHERE code = 'FRIEND1'")).uses, 3);
+});
+
+test('customers can change where their share of the hunger donation goes', async () => {
+  assert.equal((await asCustomer('PUT', '/api/donation-cause', { donationCause: 'nope' })).status, 400);
+  assert.equal((await asCustomer('PUT', '/api/donation-cause', { donationCause: 'human' })).data.donationCause, 'human');
+  assert.equal((await asCustomer('GET', '/api/dashboard')).data.donationCause, 'human');
 });
 
 test('Stripe: an abandoned payment gives the promo use back', async () => {

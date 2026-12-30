@@ -26,9 +26,9 @@
         page.innerHTML = `
           <section class="my-order"><p>Your credit</p><p class="reward-balance">${money(data.balance)}</p><p>It comes off your next order automatically. The platform fee is always paid by card.</p></section>
           ${data.enabled ? `<section class="my-order"><h2>Invite a friend</h2>
-            <p>${rules.friendReward > 0 ? `Your friend starts with ${money(rules.friendReward)}. ` : ''}You get ${money(rules.referrerReward)} once they pick up their first order. This is for your first ${rules.maxRewards} friends.</p>
+            <p>When a friend you invite picks up their first order, you get ${rules.percent}% off your next ${rules.orders} orders. It applies at checkout by itself. This is for your first ${rules.maxRewards} friends.</p>
             <div class="inline-form"><input id="link" aria-label="Your invite link" value="${esc(data.link)}" readonly><button type="button" id="copy">Copy</button></div>
-            <p>${data.joined} joined, ${money(data.earned)} earned</p></section>` : ''}
+            <p>${data.joined} joined${data.discountedOrdersLeft ? `, ${data.discountedOrdersLeft} discounted order${data.discountedOrdersLeft === 1 ? '' : 's'} left` : ''}</p></section>` : ''}
           <section class="my-order"><h2>Have a code?</h2><form class="inline-form" id="claim"><input name="code" aria-label="Code" required maxlength="30" autocapitalize="characters"><button>Add</button></form></section>
           ${data.credits.length ? `<section class="my-order"><h2>Where your credit came from</h2>${data.credits.map(c => `<p><strong>${money(c.remaining)}</strong> left of ${money(c.amount)}. ${esc(c.reason)}. Ends ${date(c.expiresAt)}</p>`).join('')}</section>` : ''}`;
       } catch (error) { page.innerHTML = `<p class="listing-empty">${esc(error.message)}</p>`; }

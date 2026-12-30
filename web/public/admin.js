@@ -110,6 +110,7 @@
         ${stat('New customers', i.newCustomers, trend(i.newCustomers, i.newCustomersBefore, days))}
         ${stat('Customers who ordered', i.buyers, i.buyers ? `${i.returningBuyers} ordered more than once` : '')}
       </div>`
+      + (seesMoney ? `<div class="panel"><h2>Hunger donations, 1% of commission</h2><div class="stats">${stat('Animal hunger', money(i.donations.animal))}${stat('Human hunger', money(i.donations.human))}${stat('Customer has not chosen', money(i.donations.notChosen))}</div></div>` : '')
       + (seesMoney && days > 1 ? `<div class="panel"><h2>Sales by day</h2>${GR.dayChart(i.byDay)}</div>` : '')
       + `<div class="two"><div><h2>Top stores</h2>${table(['Store', '#Orders', ...(seesMoney ? ['#Sales'] : []), '#Rating'], i.topStores.map(s => [
         td(`<a href="#contacts/vendor/${s.id}">${esc(s.name)}</a>`), td(s.orders, 'num'), ...(seesMoney ? [td(money(s.sales), 'num')] : []), td(s.rating ? `★ ${s.rating.toFixed(1)}` : '', 'num')]), 'No orders in this period yet')}
@@ -312,17 +313,16 @@
   async function rewards() {
     const { rules, totals, top, promos } = await call('/rewards');
     main.innerHTML = head('Referrals and codes', '<button class="btn" data-rules>Referral rules</button><button class="btn main" data-promo>New code</button>')
-      + `<div class="panel"><h2>Referrals are ${rules.enabled ? 'on' : 'off'}</h2><p>A customer earns ${money(rules.referrerReward)} when a friend they invited picks up a first order, up to ${rules.maxRewards} times. Those friends each start with ${money(rules.friendReward)}. Credit lasts ${rules.creditDays} days.</p></div>`
-      + numbers([['friends joined', totals.joined], ['rewarded', totals.rewarded], ['over the limit', totals.capped], ['paid in rewards', money(totals.paid)], ['credit customers hold now', money(totals.outstanding)]])
+      + `<div class="panel"><h2>Referrals are ${rules.enabled ? 'on' : 'off'}</h2><p>A customer gets ${rules.percent}% off their next ${rules.orders} orders when a friend they invited picks up a first order, up to ${rules.maxRewards} times. Friends get nothing. Returned credit lasts ${rules.creditDays} days.</p></div>`
+      + numbers([['friends joined', totals.joined], ['rewarded', totals.rewarded], ['over the limit', totals.capped], ['referral discounts given', money(totals.discounts)], ['credit customers hold now', money(totals.outstanding)]])
       + `<h2>Limited-time codes</h2>` + table(['Code', '#Credit', '#Claimed', 'Starts', 'Ends', 'Status', ''], promos.map(p => [
         td(`<strong>${esc(p.code)}</strong>`), td(money(p.amount), 'num'), td(`${p.claims} of ${p.maxClaims}`, 'num'), td(when(p.startsAt), 'time'), td(when(p.expiresAt), 'time'), td(pill(p.state)),
         td(['live', 'scheduled'].includes(p.state) ? `<button class="btn" data-end="${p.id}" data-code="${esc(p.code)}">End</button>` : '')
       ]), 'No codes yet.')
-      + `<h2 style="margin-top:22px">Top referrers</h2>` + table(['Customer', '#Friends joined', '#Rewarded', '#Earned'], top.map(t => [td(`<a href="#contacts/customer/${t.id}">${esc(t.name)}</a>`), td(t.joined, 'num'), td(t.rewarded, 'num'), td(money(t.earned), 'num')]), 'Nobody has invited a friend yet.');
-    const amount = 'min="0" max="100" step="0.01"';
+      + `<h2 style="margin-top:22px">Top referrers</h2>` + table(['Customer', '#Friends joined', '#Rewarded'], top.map(t => [td(`<a href="#contacts/customer/${t.id}">${esc(t.name)}</a>`), td(t.joined, 'num'), td(t.rewarded, 'num')]), 'Nobody has invited a friend yet.');
     on('[data-rules]', () => ask({
       title: 'Referral rules', fields: [{ name: 'enabled', label: 'Referrals are on', type: 'check', value: rules.enabled },
-        { name: 'referrerReward', label: 'Reward for the customer who invites ($)', type: 'number', value: rules.referrerReward, attributes: amount }, { name: 'friendReward', label: 'Credit for the new friend ($)', type: 'number', value: rules.friendReward, attributes: amount },
+        { name: 'percent', label: 'Discount for the customer who invites (%)', type: 'number', value: rules.percent, attributes: 'min="1" max="100" step="0.01"' }, { name: 'orders', label: 'Number of discounted orders', type: 'number', value: rules.orders, attributes: 'min="1" max="20"' },
         { name: 'maxRewards', label: 'Most rewards per person', type: 'number', value: rules.maxRewards, attributes: 'min="1" max="1000"' }, { name: 'creditDays', label: 'Days until credit expires', type: 'number', value: rules.creditDays, attributes: 'min="1" max="365"' }],
       run: async v => { await call('/rewards/rules', 'PUT', v); render(); }
     }));

@@ -177,6 +177,8 @@ async function ensureAdminSchema(ensureColumn, columnExists) {
   for (const table of ['users', 'vendors']) await ensureColumn(table, 'suspended_at', 'suspended_at DATETIME NULL');
   await ensureColumn('users', 'referral_code', 'referral_code VARCHAR(20) NULL UNIQUE');
   await ensureColumn('users', 'referred_by_code', 'referred_by_code VARCHAR(20) NULL');
+  // Where the customer wants their share of the 1% hunger donation to go. Older accounts choose on their account page.
+  await ensureColumn('users', 'donation_cause', "donation_cause ENUM('animal','human','both') NULL");
   await ensureColumn('settlement_items', 'commission', 'commission DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('settlements', 'commission_minimum', 'commission_minimum DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('vendors', 'commission_percent', 'commission_percent DECIMAL(5,2) NULL');

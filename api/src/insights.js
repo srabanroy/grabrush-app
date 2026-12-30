@@ -19,11 +19,13 @@ async function customerDashboard(userId, now = new Date()) {
   const waiting = all.filter(o => ['in_progress', 'ready'].includes(o.status) && new Date(o.pickupEnd) >= now)
     .sort((a, b) => new Date(a.pickupStart || 0) - new Date(b.pickupStart || 0) || new Date(a.pickupEnd) - new Date(b.pickupEnd));
   const [next = null] = waiting;
-  const { enabled, link, rules, joined, earned, balance } = await referrals.customerRewards(userId);
+  const { enabled, link, rules, joined, discountedOrdersLeft, balance } = await referrals.customerRewards(userId);
+  const [[user]] = await pool.execute('SELECT donation_cause FROM users WHERE id = ?', [userId]);
   return {
     saved: Number(totals.saved), deals: Number(totals.deals), orderCount: totals.orders, spentThisWeek: Number(totals.week),
     next, moreWaiting: Math.max(0, waiting.length - 1), recent: all.filter(o => o !== next).slice(0, 3),
-    credit: balance, invite: enabled ? { link, joined, earned, friendReward: rules.friendReward, referrerReward: rules.referrerReward, maxRewards: rules.maxRewards } : null
+    credit: balance, donationCause: user.donation_cause,
+    invite: enabled ? { link, joined, discountedOrdersLeft, percent: rules.percent, orders: rules.orders, maxRewards: rules.maxRewards } : null
   };
 }
 
@@ -86,6 +88,18 @@ const BOUGHT = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AN
 
 // Everything for the last 1, 7 or 30 days, next to the same stretch of time just before it.
 // Money is left out for staff who can't see the ledger.
+// GrabRush gives 1% of its commission to fight hunger, to the cause each customer chose. "both" splits it in half.
+async function donationTally(rows, ruleFor) {
+  const ids = [...new Set(rows.map(row => row.user_id).filter(Boolean))];
+  const [users] = ids.length ? await pool.query('SELECT id, donation_cause FROM users WHERE id IN (?)', [ids]) : [[]];
+  const causeOf = new Map(users.map(u => [u.id, u.donation_cause]));
+  // A checkout belongs to one customer, so grouping by customer keeps each order whole for the commission minimum.
+  const onePercent = cause => totalCommission(rows.filter(row => (causeOf.get(row.user_id) || null) === cause), ruleFor) / 100;
+  const both = onePercent('both') / 2;
+  const dollars = value => Math.round(value) / 100;
+  return { animal: dollars(onePercent('animal') + both), human: dollars(onePercent('human') + both), notChosen: dollars(onePercent(null)) };
+}
+
 async function adminInsights(days, { withMoney }, now = new Date()) {
   const last = today(DEFAULT_TIME_ZONE, now);
   const dates = Array.from({ length: days }, (_, i) => addDays(last, i - days + 1));
@@ -151,6 +165,7 @@ async function adminInsights(days, { withMoney }, now = new Date()) {
      FROM transactions WHERE created_at BETWEEN ? AND ?`, [start, now]);
   const [fees, credit] = [cents(ledger.fees), cents(ledger.credit)];
   return {
+    donations: await donationTally(rows.filter(row => row.status !== 'cancelled'), id => rules.get(id)),
     ...result, sales: sales / 100, salesBefore: Number(previous.sales), averageOrder: count ? Math.round(sales / count) / 100 : 0,
     income: { fees: fees / 100, commission: commission / 100, credit: credit / 100, total: (fees + commission - credit) / 100 },
     failedRefunds: (await one("SELECT COUNT(*) AS n FROM orders WHERE refund_status = 'failed'")).n,

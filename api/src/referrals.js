@@ -1,4 +1,4 @@
-// Referral links and limited-time credit codes.
+// Referral links, the discount a referral earns, and limited-time credit codes.
 const crypto = require('crypto');
 const { pool } = require('../database');
 const config = require('./config');
@@ -8,8 +8,8 @@ const { getSetting } = require('./settings');
 const { notify } = require('./notifications');
 const { AdminError } = require('./staff');
 
-const DAY = 24 * 3600000;
-const expiry = days => new Date(Date.now() + days * DAY);
+// created_by on the customer_promos a referral earns.
+const REFERRAL = 'Referral';
 
 async function referralCode(userId) {
   const [[user]] = await pool.execute('SELECT referral_code FROM users WHERE id = ?', [userId]);
@@ -23,29 +23,11 @@ async function referralCode(userId) {
 async function recordSignup(userId) {
   const rules = await getSetting('referrals');
   if (!rules.enabled) return;
-  const db = await pool.getConnection();
-  try {
-    // Count friends saved while waiting for the lock, not only those from before it.
-    await db.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-    await db.beginTransaction();
-    const [[user]] = await db.execute('SELECT referred_by_code FROM users WHERE id = ?', [userId]);
-    // Locking the referrer keeps two friends from both slipping under the cap.
-    const [[referrer]] = user && user.referred_by_code
-      ? await db.execute('SELECT id FROM users WHERE referral_code = ? AND id <> ? AND suspended_at IS NULL FOR UPDATE', [user.referred_by_code, userId]) : [[]];
-    if (referrer) {
-      const [added] = await db.execute('INSERT IGNORE INTO referrals (referrer_id, friend_id, created_at) VALUES (?, ?, ?)', [referrer.id, userId, new Date()]);
-      const [[{ friends }]] = await db.execute('SELECT COUNT(*) AS friends FROM referrals WHERE referrer_id = ?', [referrer.id]);
-      if (added.affectedRows && friends <= rules.maxRewards) {
-        await credits.grant(db, userId, Math.round(rules.friendReward * 100), 'Welcome credit from a friend\'s invite', expiry(rules.creditDays));
-      }
-    }
-    await db.commit();
-  } catch (error) {
-    await db.rollback();
-    throw error;
-  } finally {
-    db.release();
-  }
+  const [[user]] = await pool.execute('SELECT referred_by_code FROM users WHERE id = ?', [userId]);
+  const [[referrer]] = user && user.referred_by_code
+    ? await pool.execute('SELECT id FROM users WHERE referral_code = ? AND id <> ? AND suspended_at IS NULL', [user.referred_by_code, userId]) : [[]];
+  // The friend gets nothing. The inviter is rewarded once the friend orders, in rewardReferrals.
+  if (referrer) await pool.execute('INSERT IGNORE INTO referrals (referrer_id, friend_id, created_at) VALUES (?, ?, ?)', [referrer.id, userId, new Date()]);
 }
 
 // Rewards the referrer once the friend has picked up a first order.
@@ -65,10 +47,11 @@ async function rewardReferrals(now = new Date()) {
       await db.execute('SELECT id FROM users WHERE id = ? FOR UPDATE', [referral.referrer_id]);
       const [[{ count }]] = await db.execute("SELECT COUNT(*) AS count FROM referrals WHERE referrer_id = ? AND status = 'rewarded'", [referral.referrer_id]);
       const status = count >= rules.maxRewards ? 'capped' : 'rewarded';
-      const reward = status === 'rewarded' ? rules.referrerReward : 0;
-      const [claimed] = await db.execute("UPDATE referrals SET status = ?, reward = ?, rewarded_at = ? WHERE id = ? AND status = 'joined'", [status, reward, now, referral.id]);
-      if (claimed.affectedRows && reward > 0) {
-        await credits.grant(db, referral.referrer_id, Math.round(reward * 100), 'A friend you invited picked up their first order', expiry(rules.creditDays));
+      const [claimed] = await db.execute("UPDATE referrals SET status = ?, rewarded_at = ? WHERE id = ? AND status = 'joined'", [status, now, referral.id]);
+      if (claimed.affectedRows && status === 'rewarded') {
+        // The checkout applies this promo by itself (see findPromo in orders.js).
+        await db.execute('INSERT INTO customer_promos (user_id, code, percent, max_uses, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+          [referral.referrer_id, `FRIEND${referral.id}`, Number(rules.percent).toFixed(2), rules.orders, REFERRAL, now]);
         rewarded = true;
       }
       await db.commit();
@@ -78,16 +61,17 @@ async function rewardReferrals(now = new Date()) {
     } finally {
       db.release();
     }
-    if (rewarded) await notify('customer', referral.referrer_id, { title: `You earned $${rules.referrerReward.toFixed(2)} credit`, body: 'A friend you invited picked up their first order.', link: '/rewards' });
+    if (rewarded) await notify('customer', referral.referrer_id, { title: `You earned ${rules.percent}% off your next ${rules.orders} orders`, body: 'A friend you invited picked up their first order.', link: '/rewards' });
   }
 }
 
 async function customerRewards(userId) {
   const rules = await getSetting('referrals');
-  const [[counts]] = await pool.execute("SELECT COUNT(*) AS joined, COALESCE(SUM(reward), 0) AS earned FROM referrals WHERE referrer_id = ?", [userId]);
+  const [[counts]] = await pool.execute('SELECT COUNT(*) AS joined FROM referrals WHERE referrer_id = ?', [userId]);
+  const [[left]] = await pool.execute('SELECT COALESCE(SUM(max_uses - uses), 0) AS n FROM customer_promos WHERE user_id = ? AND created_by = ?', [userId, REFERRAL]);
   return {
     enabled: rules.enabled, link: rules.enabled ? `${config.baseUrl()}/r/${await referralCode(userId)}` : null, rules,
-    joined: counts.joined, earned: Number(counts.earned), balance: await credits.balance(pool, userId) / 100, credits: await credits.listCredits(userId)
+    joined: counts.joined, discountedOrdersLeft: Number(left.n), balance: await credits.balance(pool, userId) / 100, credits: await credits.listCredits(userId)
   };
 }
 
@@ -116,4 +100,4 @@ async function claimPromo(userId, text) {
   }
 }
 
-module.exports = { recordSignup, rewardReferrals, customerRewards, claimPromo };
+module.exports = { REFERRAL, recordSignup, rewardReferrals, customerRewards, claimPromo };

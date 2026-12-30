@@ -46,7 +46,7 @@
         <div class="order-items">${cart.map(itemRow).join('')}</div>
         <div class="cost-breakdown">
           ${fee('Subtotal', totals.subtotal)}${fee('Dine-in service charge (included)', totals.serviceCharge)}${fee('Delivery fee', totals.deliveryFee)}${fee('Platform fee', totals.platformFee)}
-          ${totals.promo ? `<div class="cost-row"><span class="cost-label">Promo ${esc(totals.promo.code)} (${totals.promo.percent}% off)</span><span class="cost-value">−${money(totals.promo.amount)}</span></div>` : ''}
+          ${totals.promo ? `<div class="cost-row"><span class="cost-label">${totals.promo.referral ? 'Friend referral' : `Promo ${esc(totals.promo.code)}`} (${totals.promo.percent}% off)</span><span class="cost-value">−${money(totals.promo.amount)}</span></div>` : ''}
           ${totals.credit > 0 ? `<div class="cost-row"><span class="cost-label">Your credit</span><span class="cost-value">−${money(totals.credit)}</span></div>` : ''}
         </div>
         <div class="disclaimer">
@@ -57,7 +57,7 @@
       <div class="total-section">
         <div class="promo-box">
           ${totals.promo
-            ? `<div class="cost-row"><span>Promo <strong>${esc(totals.promo.code)}</strong> applied</span><button type="button" class="remove-item-btn" id="removePromo">Remove</button></div>`
+            ? `<div class="cost-row"><span>${totals.promo.referral ? `<strong>${totals.promo.percent}% off</strong> for inviting a friend applied` : `Promo <strong>${esc(totals.promo.code)}</strong> applied`}</span><button type="button" class="remove-item-btn" id="removePromo">Remove</button></div>`
             : `${promos.length ? `<div>You have a promo code: ${promos.map(p => `<button type="button" class="promo-chip" data-promo="${esc(p.code)}">${esc(p.code)}, ${p.percent}% off</button>`).join(' ')}</div>` : ''}
               <div class="invite-row"><input id="promoInput" placeholder="Promo code" aria-label="Promo code" maxlength="30" autocomplete="off"><button type="button" id="applyPromo">Apply Promo</button></div>`}
         </div>
@@ -111,7 +111,8 @@
       if (promo) return load();
     }
     if (e.target.id === 'removePromo') {
-      promo = '';
+      // "none" also stops a referral discount from applying by itself.
+      promo = 'none';
       return load();
     }
     const button = e.target.closest('[data-quantity]');

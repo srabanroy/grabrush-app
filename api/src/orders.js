@@ -8,7 +8,7 @@ const { notify } = require('./notifications');
 const { sendOrderConfirmation, sendCancellation, sendPickupReminder, sendDineInRefund } = require('./email');
 const { publishOffers } = require('./offers');
 const credits = require('./credits');
-const { rewardReferrals } = require('./referrals');
+const { rewardReferrals, REFERRAL } = require('./referrals');
 const { runSettlements } = require('./settlements');
 const { validTimeZone } = require('./dates');
 
@@ -57,12 +57,17 @@ function parseCart(text) {
 /* ---------- Promo codes ---------- */
 
 async function listPromos(db, userId) {
-  const [rows] = await db.execute('SELECT code, percent, max_uses - uses AS usesLeft FROM customer_promos WHERE user_id = ? AND uses < max_uses ORDER BY id', [userId]);
-  return rows.map(r => ({ code: r.code, percent: Number(r.percent), usesLeft: Number(r.usesLeft) }));
+  const [rows] = await db.execute('SELECT code, percent, max_uses - uses AS usesLeft, created_by FROM customer_promos WHERE user_id = ? AND uses < max_uses ORDER BY id', [userId]);
+  return rows.map(r => ({ code: r.code, percent: Number(r.percent), usesLeft: Number(r.usesLeft), referral: r.created_by === REFERRAL }));
 }
 
+// With no code, a discount earned by a referral applies by itself. The code "none" turns that off for one order.
 async function findPromo(db, userId, code, lock = false) {
-  if (!code) return null;
+  if (String(code || '').trim().toLowerCase() === 'none') return null;
+  if (!code) {
+    const [[earned]] = await db.execute(`SELECT * FROM customer_promos WHERE user_id = ? AND created_by = ? AND uses < max_uses ORDER BY id LIMIT 1${lock ? ' FOR UPDATE' : ''}`, [userId, REFERRAL]);
+    return earned || null;
+  }
   const [[promo]] = await db.execute(`SELECT * FROM customer_promos WHERE user_id = ? AND code = ? AND uses < max_uses${lock ? ' FOR UPDATE' : ''}`,
     [userId, String(code).trim().toUpperCase().slice(0, 30)]);
   if (!promo) throw new OrderError(404, 'That promo code isn\'t valid or is used up');
@@ -99,7 +104,7 @@ async function readCart(userId, promoCode) {
       serviceCharge: items.reduce((sum, i) => sum + toCents(i.serviceCharge || 0) * i.quantity, 0) / 100,
       deliveryFee: fees.delivery / 100,
       platformFee: fees.platform / 100,
-      promo: promo ? { code: promo.code, percent: Number(promo.percent), amount: discount / 100 } : null,
+      promo: promo ? { code: promo.code, percent: Number(promo.percent), amount: discount / 100, referral: promo.created_by === REFERRAL } : null,
       credit: credit / 100,
       total: (gross - discount - credit) / 100
     },

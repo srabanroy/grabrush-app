@@ -2,6 +2,32 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## December 30, 2026 (branch `claude/great-curie-g9uhgm`): new referral reward and hunger donations
+
+Built on `main` at `0705aa7`.
+
+### Check before merging or deploying
+
+- **Saved referral rules.** If an admin ever saved referral rules, the saved `referrerReward` and `friendReward` are ignored now,
+  and the new `percent` and `orders` start at 10% and 3. Open Referrals and codes and save the rules once to check them.
+- **Credit already given stays.** $5 credit given before this change still works until it expires.
+- **The phone app must send `donationCause`** (`animal`, `human` or `both`) with a customer sign-up, or it gets a 400.
+
+### Changed
+
+**Referral reward.** No more $5 credit for either person. When a friend someone invited picks up their first order, the inviter
+gets a `customer_promos` code `FRIEND<id>` for 10% off 3 orders. Each rewarded friend adds one, up to the cap. Checkout applies it
+by itself when no code is given; `promo=none` skips it for one order. Admin codes still have to be entered.
+Files: `api/src/referrals.js`, `api/src/orders.js`, `api/src/settings.js`, `api/src/adminRoutes.js`, `web/public/cart.js`,
+`web/public/account.js`, `web/public/rewards.html`, `web/public/admin.js`.
+
+### Added
+
+**Hunger donation choice.** `users.donation_cause` (animal, human or both), required for a customer sign-up and changeable on
+`/account` (`PUT /api/donation-cause`). Older accounts are asked there. The admin dashboard shows 1% of commission per cause.
+Files: `api/src/authRoutes.js`, `api/src/customerRoutes.js`, `api/src/insights.js`, `api/src/adminSchema.js`, `api/src/config.js`,
+`web/public/register.html`, `web/public/account.js`, `web/public/admin.js`.
+
 ## December 30, 2026 (branch `claude/busy-thompson-c10a1c`): API ready for the phone app
 
 Built on `main` at `6c4818a`. Closes the gaps in issue #3. The web app works as before: it gets the same redirects and its one-day cookie.

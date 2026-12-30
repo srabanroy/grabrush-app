@@ -12,6 +12,7 @@ const { newToken } = require('./tokens');
 const { deleteAccount } = require('./accounts');
 const { notify } = require('./notifications');
 const { getSetting, saveSetting } = require('./settings');
+const { REFERRAL } = require('./referrals');
 const { sendStaffInvite, sendAccountInvite } = require('./email');
 const { DEFAULT_TIME_ZONE, today, addDays, zonedTime, isCalendarDate, dateOnly } = require('./dates');
 
@@ -453,14 +454,15 @@ router.put('/api/inbox/:id', api('inbox', async req => {
 /* ---------- Referrals and limited offers ---------- */
 
 router.get('/api/rewards', api('rewards', async () => {
-  const [[totals]] = await pool.query("SELECT COUNT(*) AS joined, COALESCE(SUM(status = 'rewarded'), 0) AS rewarded, COALESCE(SUM(status = 'capped'), 0) AS capped, COALESCE(SUM(reward), 0) AS paid FROM referrals");
-  const [top] = await pool.query("SELECT u.id, u.name, COUNT(*) AS joined, SUM(r.status = 'rewarded') AS rewarded, SUM(r.reward) AS earned FROM referrals r JOIN users u ON u.id = r.referrer_id GROUP BY u.id, u.name ORDER BY rewarded DESC, joined DESC LIMIT 20");
+  const [[totals]] = await pool.query("SELECT COUNT(*) AS joined, COALESCE(SUM(status = 'rewarded'), 0) AS rewarded, COALESCE(SUM(status = 'capped'), 0) AS capped FROM referrals");
+  const [[given]] = await pool.execute("SELECT COALESCE(SUM(c.discount), 0) AS n FROM checkouts c JOIN customer_promos p ON p.id = c.promo_id WHERE c.status = 'paid' AND p.created_by = ?", [REFERRAL]);
+  const [top] = await pool.query("SELECT u.id, u.name, COUNT(*) AS joined, SUM(r.status = 'rewarded') AS rewarded FROM referrals r JOIN users u ON u.id = r.referrer_id GROUP BY u.id, u.name ORDER BY rewarded DESC, joined DESC LIMIT 20");
   const [promos] = await pool.query('SELECT * FROM promo_offers ORDER BY id DESC LIMIT 100');
   const now = new Date();
   const [[outstanding]] = await pool.execute('SELECT COALESCE(SUM(remaining), 0) AS n FROM credits WHERE expires_at > ?', [now]);
   return {
-    rules: await getSetting('referrals'), totals: { joined: totals.joined, rewarded: Number(totals.rewarded), capped: Number(totals.capped), paid: Number(totals.paid), outstanding: Number(outstanding.n) },
-    top: top.map(t => ({ id: t.id, name: t.name, joined: t.joined, rewarded: Number(t.rewarded), earned: Number(t.earned) })),
+    rules: await getSetting('referrals'), totals: { joined: totals.joined, rewarded: Number(totals.rewarded), capped: Number(totals.capped), discounts: Number(given.n), outstanding: Number(outstanding.n) },
+    top: top.map(t => ({ id: t.id, name: t.name, joined: t.joined, rewarded: Number(t.rewarded) })),
     promos: promos.map(p => ({
       id: p.id, code: p.code, amount: Number(p.amount), claims: p.claims, maxClaims: p.max_claims, startsAt: p.starts_at, expiresAt: p.expires_at,
       state: p.ended_at ? 'ended' : p.expires_at <= now ? 'expired' : p.claims >= p.max_claims ? 'fully claimed' : p.starts_at > now ? 'scheduled' : 'live'
@@ -471,7 +473,7 @@ router.get('/api/rewards', api('rewards', async () => {
 router.put('/api/rewards/rules', api('rewards', async (req, staff) => {
   if (typeof req.body.enabled !== 'boolean') throw new AdminError(400, 'Choose on or off');
   const rules = {
-    enabled: req.body.enabled, referrerReward: number(req.body.referrerReward, 'Reward', 0, 100), friendReward: number(req.body.friendReward, 'Friend\'s credit', 0, 100),
+    enabled: req.body.enabled, percent: number(req.body.percent, 'Discount', 1, 100), orders: Math.round(number(req.body.orders, 'Discounted orders', 1, 20)),
     maxRewards: Math.round(number(req.body.maxRewards, 'Most rewards per person', 1, 1000)), creditDays: Math.round(number(req.body.creditDays, 'Days until credit expires', 1, 365))
   };
   await saveSetting('referrals', rules);
