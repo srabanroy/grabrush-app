@@ -241,6 +241,7 @@ const GR = (() => {
   function productCard(item) {
     return `<article class="mystery-box-card ${item.dineIn ? 'kind-dine' : item.category === 'grocery' ? 'kind-grocery' : ''}">
       ${picture(item, 'restaurant-image')}
+      ${item.freshUntil && daysLeft(item.freshUntil) <= 7 ? '<span class="expiry-tag">Close to expiry</span>' : ''}
       ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)} ${starsHtml(item.vendorRating)}</a>
       <div class="mystery-box-card-content">
