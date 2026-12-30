@@ -54,7 +54,27 @@ function parseCart(text) {
     .map(({ type, id, quantity }) => ({ type, id, quantity }));
 }
 
-async function readCart(userId) {
+/* ---------- Promo codes ---------- */
+
+async function listPromos(db, userId) {
+  const [rows] = await db.execute('SELECT code, percent, max_uses - uses AS usesLeft FROM customer_promos WHERE user_id = ? AND uses < max_uses ORDER BY id', [userId]);
+  return rows.map(r => ({ code: r.code, percent: Number(r.percent), usesLeft: Number(r.usesLeft) }));
+}
+
+async function findPromo(db, userId, code, lock = false) {
+  if (!code) return null;
+  const [[promo]] = await db.execute(`SELECT * FROM customer_promos WHERE user_id = ? AND code = ? AND uses < max_uses${lock ? ' FOR UPDATE' : ''}`,
+    [userId, String(code).trim().toUpperCase().slice(0, 30)]);
+  if (!promo) throw new OrderError(404, 'That promo code isn\'t valid or is used up');
+  return promo;
+}
+
+// Percent off the items, never the fees. Like credit, it leaves at least 50 cents for the card.
+function promoDiscount(promo, subtotal, gross) {
+  return promo ? Math.max(0, Math.min(Math.round(subtotal * Number(promo.percent) / 100), subtotal, gross - 50)) : 0;
+}
+
+async function readCart(userId, promoCode) {
   const [rows] = await pool.execute('SELECT cart FROM users WHERE id = ?', [userId]);
   const items = [];
   for (const entry of parseCart(rows.length ? rows[0].cart : null)) {
@@ -67,23 +87,27 @@ async function readCart(userId) {
   const subtotal = items.reduce((sum, i) => sum + toCents(i.price) * i.quantity, 0);
   const fees = items.length ? { delivery: config.deliveryFeeCents, platform: config.platformFeeCents } : { delivery: 0, platform: 0 };
   const gross = subtotal + fees.delivery + fees.platform;
-  const credit = items.length ? credits.usable(await credits.balance(pool, userId), subtotal, gross) : 0;
+  const promo = items.length ? await findPromo(pool, userId, promoCode) : null;
+  const discount = promoDiscount(promo, subtotal, gross);
+  const credit = items.length ? credits.usable(await credits.balance(pool, userId), subtotal - discount, gross - discount) : 0;
   return {
     cart: items,
+    promos: await listPromos(pool, userId),
     totals: {
       subtotal: subtotal / 100,
       // Already part of the subtotal, so it is shown but never added again.
       serviceCharge: items.reduce((sum, i) => sum + toCents(i.serviceCharge || 0) * i.quantity, 0) / 100,
       deliveryFee: fees.delivery / 100,
       platformFee: fees.platform / 100,
+      promo: promo ? { code: promo.code, percent: Number(promo.percent), amount: discount / 100 } : null,
       credit: credit / 100,
-      total: (gross - credit) / 100
+      total: (gross - discount - credit) / 100
     },
     latePickupPolicy: config.latePickupPolicy
   };
 }
 
-async function setCartItem(userId, { type, id, quantity, add = false }) {
+async function setCartItem(userId, { type, id, quantity, add = false, promoCode }) {
   await inTransaction(async db => {
     const [rows] = await db.execute('SELECT cart FROM users WHERE id = ? FOR UPDATE', [userId]);
     if (!rows.length) throw new OrderError(404, 'Account not found');
@@ -102,7 +126,7 @@ async function setCartItem(userId, { type, id, quantity, add = false }) {
 
     await db.execute('UPDATE users SET cart = ? WHERE id = ?', [JSON.stringify(cart), userId]);
   });
-  return readCart(userId);
+  return readCart(userId, promoCode);
 }
 
 /* ---------- Checkout ---------- */
@@ -114,7 +138,7 @@ async function restock(db, order) {
   if (id) await db.execute(`UPDATE ${stockTable(order.order_type)} SET quantity = quantity + ? WHERE id = ?`, [order.quantity, id]);
 }
 
-async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal }) {
+async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal, promoCode }) {
   if (acceptedLatePolicy !== true) {
     throw new OrderError(400, 'Please confirm that you understand the late pickup rule');
   }
@@ -142,19 +166,25 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
 
     const subtotal = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
     const gross = subtotal + config.deliveryFeeCents + config.platformFeeCents;
-    const credit = credits.usable(await credits.balance(db, userId, now), subtotal, gross);
-    const total = gross - credit;
-    const creditShares = credits.shares(lines.map(l => l.unitCents * l.quantity), credit);
+    const promo = await findPromo(db, userId, promoCode, true);
+    const discount = promoDiscount(promo, subtotal, gross);
+    const credit = credits.usable(await credits.balance(db, userId, now), subtotal - discount, gross - discount);
+    const total = gross - discount - credit;
+    const lineTotals = lines.map(l => l.unitCents * l.quantity);
+    const discountShares = credits.shares(lineTotals, discount);
+    const creditShares = credits.shares(lineTotals.map((t, i) => t - discountShares[i]), credit);
     if (expectedTotal !== undefined && toCents(expectedTotal) !== total) {
       throw new OrderError(409, 'A price in your cart just changed. Please review the new total.');
     }
 
     const [checkout] = await db.execute(
-      `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, credit, total, provider, time_zone, late_policy_accepted_at, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(credit), money(total), provider.name, validTimeZone(timeZone), now, now]);
+      `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, credit, discount, promo_id, total, provider, time_zone, late_policy_accepted_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(credit), money(discount), promo ? promo.id : null, money(total), provider.name, validTimeZone(timeZone), now, now]);
 
     if (credit) await credits.spend(db, userId, credit);
+    // Held while the payment is open. releaseCheckout gives the use back if it is never paid.
+    if (promo) await db.execute('UPDATE customer_promos SET uses = uses + 1 WHERE id = ?', [promo.id]);
 
     for (const [index, line] of lines.entries()) {
       const [taken] = await db.execute(
@@ -162,15 +192,15 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal 
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, discount_share, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
           line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
-          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index]), checkout.insertId]);
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index] + discountShares[index]), money(discountShares[index]), checkout.insertId]);
     }
-    return { id: checkout.insertId, lines, credit, email: users[0].email };
+    return { id: checkout.insertId, lines, credit: credit + discount, email: users[0].email };
   });
 
   const payable = created.lines.map(l => ({ name: `${l.name} (${l.vendorName})`, quantity: l.quantity, unitCents: l.unitCents }));
@@ -213,7 +243,8 @@ async function finalizeCheckout(checkoutId, paymentRef) {
       for (const order of orders) await record('charge', order.price, order);
       if (Number(checkout.platform_fee) > 0) await record('platform_fee', checkout.platform_fee);
       if (Number(checkout.delivery_fee) > 0) await record('delivery_fee', checkout.delivery_fee);
-      if (Number(checkout.credit) > 0) await record('credit', -Number(checkout.credit));
+      const paidByUs = toCents(checkout.credit) + toCents(checkout.discount);
+      if (paidByUs > 0) await record('credit', money(-paidByUs));
     };
 
     if (checkout.status === 'expired') {
@@ -275,11 +306,12 @@ async function warnIfLowStock(order) {
 // Gives reserved stock back when a checkout was never paid.
 async function releaseCheckout(checkoutId) {
   await inTransaction(async db => {
-    const [rows] = await db.execute('SELECT status, user_id, credit FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
+    const [rows] = await db.execute('SELECT status, user_id, credit, promo_id FROM checkouts WHERE id = ? FOR UPDATE', [checkoutId]);
     if (!rows.length || rows[0].status !== 'pending') return;
     const [orders] = await db.execute('SELECT * FROM orders WHERE checkout_id = ?', [checkoutId]);
     for (const order of orders) await restock(db, order);
     await credits.giveBack(db, rows[0].user_id, toCents(rows[0].credit), 'Returned from an unpaid order');
+    if (rows[0].promo_id) await db.execute('UPDATE customer_promos SET uses = GREATEST(uses - 1, 0) WHERE id = ?', [rows[0].promo_id]);
     await db.execute("UPDATE orders SET status = 'cancelled' WHERE checkout_id = ?", [checkoutId]);
     await db.execute("UPDATE checkouts SET status = 'expired' WHERE id = ?", [checkoutId]);
   });
@@ -372,7 +404,7 @@ async function getCheckout(checkoutId, userId) {
   return {
     id: c.id, status: c.status, email: c.email, customerName: c.name, timeZone: c.time_zone, providerRef: c.provider_ref,
     testPayment: c.provider === 'test',
-    subtotal: Number(c.subtotal), deliveryFee: Number(c.delivery_fee), platformFee: Number(c.platform_fee), credit: Number(c.credit), total: Number(c.total),
+    subtotal: Number(c.subtotal), deliveryFee: Number(c.delivery_fee), platformFee: Number(c.platform_fee), credit: Number(c.credit), discount: Number(c.discount), total: Number(c.total),
     latePickupPolicy: config.latePickupPolicy, orders: orders.map(toOrder)
   };
 }
@@ -516,8 +548,9 @@ async function refundOrder(orderId) {
     await record('delivery_fee', -deliveryFee, null);
     await record('platform_fee', -(fees - deliveryFee), null);
     await record('credit', creditBack, null);
-    // An expired checkout already gave its credit back.
-    if (order.checkout_status === 'paid') await credits.giveBack(db, order.user_id, creditBack, `Returned from order #${order.id}`);
+    // An expired checkout already gave its credit back. The promo part of it is never turned into store credit.
+    const promoPart = toCents(order.credit_share) ? Math.round(creditBack * toCents(order.discount_share) / toCents(order.credit_share)) : 0;
+    if (order.checkout_status === 'paid') await credits.giveBack(db, order.user_id, creditBack - promoPart, `Returned from order #${order.id}`);
   });
 }
 

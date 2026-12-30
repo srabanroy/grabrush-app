@@ -67,27 +67,28 @@ router.get('/api/stores/:id', api(async req => {
   return { store, boxes, products };
 }));
 
-router.get('/api/cart', api(req => orders.readCart(req.session.userId)));
+router.get('/api/cart', api(req => orders.readCart(req.session.userId, req.query.promo)));
 
 router.post('/api/cart/add', api(req => {
   const quantity = positiveInt(req.body.quantity === undefined ? 1 : req.body.quantity);
   if (!quantity) throw new orders.OrderError(400, 'Quantity must be at least 1');
-  return orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity, add: true });
+  return orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity, add: true, promoCode: req.body.promo });
 }));
 
 router.post('/api/cart/update', api(req => {
   const quantity = Number(req.body.quantity);
   if (!Number.isInteger(quantity) || quantity < 0) throw new orders.OrderError(400, 'Quantity must be a whole number');
-  return orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity });
+  return orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity, promoCode: req.body.promo });
 }));
 
 router.post('/api/cart/remove', api(req =>
-  orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity: 0 })));
+  orders.setCartItem(req.session.userId, { ...itemFrom(req.body), quantity: 0, promoCode: req.body.promo })));
 
 router.post('/api/order/confirm', api(req => orders.placeOrder(req.session.userId, {
   acceptedLatePolicy: req.body.acceptedLatePolicy,
   timeZone: req.body.timeZone,
-  expectedTotal: req.body.expectedTotal
+  expectedTotal: req.body.expectedTotal,
+  promoCode: req.body.promo
 })));
 
 // Stripe sends the customer back here after paying.

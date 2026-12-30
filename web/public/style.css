@@ -369,6 +369,9 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 .policy-check input { width: 24px; height: 24px; accent-color: var(--pine); }
 .confirm-button { width: 100%; min-height: 54px; font-size: 18px; }
 .cart-message { margin-bottom: 16px; background: #fdeae5; color: #8a1d16; }
+.promo-box { display: grid; gap: 10px; margin-bottom: 18px; padding-bottom: 18px; border-bottom: 1px solid #0000001f; }
+.promo-box .cost-row { align-items: center; }
+.promo-chip, .promo-chip:hover:not(:disabled) { min-height: 32px; margin: 4px 4px 0 0; padding: 0 12px; background: var(--mint); color: var(--pine); font-size: 14px; }
 
 /* Tap to Pickup, and the slider shown to the store */
 .pickup-button, .pickup-button:hover:not(:disabled) { width: 100%; min-height: 56px; margin: 14px 0 8px; background: var(--leaf); color: #fff; font-size: 19px; }

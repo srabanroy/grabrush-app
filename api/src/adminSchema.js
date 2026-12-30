@@ -117,6 +117,19 @@ const TABLES = [
     created_at DATETIME NOT NULL,
     PRIMARY KEY (promo_id, user_id)
   )`,
+  // Percent-off codes an admin gives one customer. GrabRush pays the discount, like credit.
+  `customer_promos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    user_id INT NOT NULL,
+    code VARCHAR(30) NOT NULL,
+    percent DECIMAL(5,2) NOT NULL,
+    max_uses INT NOT NULL,
+    uses INT NOT NULL DEFAULT 0,
+    created_by VARCHAR(100) NOT NULL,
+    created_at DATETIME NOT NULL,
+    UNIQUE (user_id, code),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  )`,
   `app_settings (
     name VARCHAR(50) PRIMARY KEY,
     value TEXT NOT NULL
@@ -175,6 +188,10 @@ async function ensureAdminSchema(ensureColumn, columnExists) {
   }
   await ensureColumn('checkouts', 'credit', 'credit DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('orders', 'credit_share', 'credit_share DECIMAL(10,2) NOT NULL DEFAULT 0');
+  await ensureColumn('checkouts', 'discount', 'discount DECIMAL(10,2) NOT NULL DEFAULT 0');
+  await ensureColumn('checkouts', 'promo_id', 'promo_id INT NULL');
+  // The promo part of credit_share. It is never given back as store credit.
+  await ensureColumn('orders', 'discount_share', 'discount_share DECIMAL(10,2) NOT NULL DEFAULT 0');
   await ensureColumn('orders', 'refund_credit', 'refund_credit DECIMAL(10,2) NOT NULL DEFAULT 0');
   await executeQuery("ALTER TABLE transactions MODIFY COLUMN kind ENUM('charge','platform_fee','delivery_fee','refund','credit') NOT NULL");
 

@@ -166,11 +166,12 @@
     const deleted = c.email.endsWith('@deleted.invalid');
     const rows = [['Email', esc(c.email)], ['Phone', esc(c.phone)], ['Address', esc(type === 'vendor' ? c.location : [c.street, c.city, c.zip].filter(Boolean).join(', '))], ['Joined', when(c.createdAt)],
       type === 'customer' && ['Credit', money(c.credit)],
+      c.promos && ['Promo codes', c.promos.map(p => `${esc(p.code)}: ${p.percent}% off, used ${p.uses} of ${p.maxUses}`).join('<br>') || 'None'],
       'commissionPercent' in c && ['Commission', c.commissionPercent === null ? `${GR.commissionText(c.defaultCommission, c.commissionMinimum)} (standard)` : GR.commissionText(c.commissionPercent, c.commissionMinimum)],
       'payoutAccount' in c && ['Payout account', esc(c.payoutAccount) || 'Not set']].filter(Boolean);
     main.innerHTML = `<p class="no-print"><a href="#contacts">All customers and vendors</a></p>`
       + head(`${esc(c.name || c.email)} ${c.suspended ? pill('suspended', deleted ? 'deleted' : 'suspended') : c.approved === false ? pill('pending', 'needs approval') : ''}`, `${can('accounts.manage') && !deleted ? `
-        ${c.approved === false ? '<button class="btn main" data-approve>Approve store</button>' : ''}<button class="btn" data-edit>Edit</button><button class="btn" data-suspend>${c.suspended ? 'Restore' : 'Suspend'}</button><button class="btn danger" data-delete>Delete</button>` : ''}
+        ${c.approved === false ? '<button class="btn main" data-approve>Approve store</button>' : ''}${c.promos ? '<button class="btn" data-give-promo>Give promo</button>' : ''}<button class="btn" data-edit>Edit</button><button class="btn" data-suspend>${c.suspended ? 'Restore' : 'Suspend'}</button><button class="btn danger" data-delete>Delete</button>` : ''}
         <button class="btn" data-print>Print or save as PDF</button>`)
       + `<div class="two"><section class="panel"><h2>History</h2>${timeline.length ? `<ol class="timeline">${timeline.map(t => `<li>
           <strong>${t.threadId ? `<a href="#inbox/${t.threadId}">${esc(t.title)}</a>` : esc(t.title)}</strong> <span class="muted">${when(t.at)}</span>${t.body ? `<p>${esc(t.body)}</p>` : ''}</li>`).join('')}</ol>` : '<p class="muted">Nothing yet. Orders, emails and messages show up here on their own.</p>'}</section>
@@ -180,6 +181,12 @@
           <label>Kind<select name="kind">${options([['note', 'Note'], ['call', 'Call'], ['meeting', 'Meeting']])}</select></label><label>What happened<textarea name="body" rows="3" required maxlength="5000"></textarea></label>
           <button class="btn main">Add</button></form></section>`}</div></div>`;
     on('[data-print]', () => window.print());
+    on('[data-give-promo]', () => ask({
+      title: `Give ${c.name} a promo code`, text: 'They see it at checkout. GrabRush pays the discount, so the store still gets the full price.', button: 'Give promo',
+      fields: [{ name: 'code', label: 'Code', attributes: 'minlength="4" maxlength="30" pattern="[A-Za-z0-9-]+"' }, { name: 'percent', label: 'Discount (%)', type: 'number', attributes: 'min="1" max="100" step="0.01"' },
+        { name: 'maxUses', label: 'Number of uses', type: 'number', value: 1, attributes: 'min="1" max="1000"' }],
+      run: async v => { await call(`${path}/promos`, 'POST', v); toast('Promo given'); render(); }
+    }));
     on('[data-edit]', () => ask({ title: `Edit ${c.name}`, fields: contactFields(type, c), run: async v => { await call(path, 'PUT', v); render(); } }));
     on('[data-approve]', () => ask({
       title: `Approve ${c.name}?`, text: 'Customers can see and buy its items, and it can be paid. Check that the business is real first.', button: 'Approve store',
