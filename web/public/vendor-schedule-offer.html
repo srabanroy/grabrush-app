@@ -18,8 +18,15 @@
       <h2 id="formTitle">New offer</h2>
       <fieldset id="itemsField">
         <legend>Items</legend>
-        <input type="search" id="itemSearch" placeholder="Find an item" aria-label="Find an item">
-        <div id="itemList" class="offers-items"><p>Loading your items…</p></div>
+        <span id="scopeField" class="offers-choice" hidden>
+          <label><input type="radio" name="scope" value="items" checked> Specific items (one brand)</label>
+          <label><input type="radio" name="scope" value="type"> Every item of a type, any brand</label>
+        </span>
+        <div id="pickItems">
+          <input type="search" id="itemSearch" placeholder="Find an item" aria-label="Find an item">
+          <div id="itemList" class="offers-items"><p>Loading your items…</p></div>
+        </div>
+        <label id="typeField" hidden>Product type <select name="product_type" id="typeSelect"></select></label>
       </fieldset>
 
       <fieldset id="publishField" class="offers-choice">

@@ -48,8 +48,8 @@ module.exports = {
   cancelHoursBeforePickup: 3,
   // Items without a pickup window must be collected within this many hours.
   defaultPickupHours: 24,
-  // Groceries closer to their expiry date than this can't be listed or bought.
-  minGroceryExpiryDays: 3,
+  // Groceries with less than this many hours before the end of their expiry day can't be listed or bought.
+  minGroceryExpiryHours: 36,
   // Reminders before the pickup deadline, and the last call.
   pickupReminderHours: 3,
   pickupLastCallHours: 1,

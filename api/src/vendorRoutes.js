@@ -42,6 +42,7 @@ const extraRules = [
   body('brand').optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage('Brand is too long'),
   body('size').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Size is too long'),
   body('grocery_type').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Aisle is too long'),
+  body('product_type').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Product type is too long'),
   body('expiry_date').optional({ checkFalsy: true }).custom(isCalendarDate).withMessage('Expiry date is not valid'),
   body('dine_in_enabled').optional().isBoolean(),
   body('dine_in_start').optional({ checkFalsy: true }).matches(CLOCK).withMessage('Dine-in start time is not valid'),
@@ -79,7 +80,7 @@ function groceryError(product, timeZone) {
   if (!isGrocery(product)) return null;
   if (!product.brand) return 'Brand is required for groceries';
   if (!product.expiry_date) return 'Expiry date is required for groceries';
-  if (!freshEnough(product, timeZone)) return `Groceries must have at least ${config.minGroceryExpiryDays} days left before they expire`;
+  if (!freshEnough(product, timeZone)) return `Groceries must have at least ${config.minGroceryExpiryHours} hours left before they expire`;
   return null;
 }
 
@@ -140,7 +141,7 @@ router.post('/products',
 
       const { image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today } = req.body;
       const grocery = isGrocery(req.body);
-      const { brand, size, grocery_type, expiry_date } = grocery ? req.body : {};
+      const { brand, size, grocery_type, product_type, expiry_date } = grocery ? req.body : {};
       const windowError = kindError(req.body, await storeType(vendorId))
         || pickupWindowError(pickup_start_time, pickup_end_time)
         || dineInError(req.body)
@@ -151,10 +152,10 @@ router.post('/products',
         return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
       }
       const resolvedImageUrl = req.photoUrl || image_url || null;
-      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, expiry_date,
-        dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, product_type, expiry_date,
+        dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
       const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
-        brand || null, size || null, grocery_type || null, expiry_date || null,
+        brand || null, size || null, grocery_type || null, product_type || null, expiry_date || null,
         dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent ?? config.minServicePercent) : 0];
       const result = await executeQuery(insertQuery, params);
       if (!result.success) {
@@ -212,7 +213,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       removePhoto(req.photoUrl);
       return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
     }
-    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'];
+    const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','product_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'];
     const updates = []; const params = [];
     fields.forEach(f => {
       if(req.body[f] !== undefined) {
@@ -220,7 +221,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         if (['is_premium','enable_today','dine_in_enabled'].includes(f)) params.push(normalizeBoolean(req.body[f]) ? 1 : 0);
         else if (f === 'pickup_start_time' || f === 'pickup_end_time') params.push(toDate(req.body[f]));
         else if (f === 'discount' || f === 'service_charge_percent') params.push(req.body[f] || 0);
-        else if (['brand','size','grocery_type','expiry_date','dine_in_start','dine_in_end'].includes(f)) params.push(req.body[f] || null);
+        else if (['brand','size','grocery_type','product_type','expiry_date','dine_in_start','dine_in_end'].includes(f)) params.push(req.body[f] || null);
         else params.push(req.body[f]);
       }
     });
@@ -519,7 +520,11 @@ function offerApi(handler, status = 200) {
 router.get('/offers', requireVendor, offerApi(async req => ({ offers: await offers.listOffers(req.session.userId) })));
 
 router.post('/offers', requireVendor, [
-  body('items').isArray({ min: 1, max: 50 }).withMessage('Choose at least one item'),
+  // Either chosen items, or every grocery of one product type at one discount.
+  body('items').if(body('product_type').not().exists({ values: 'falsy' })).isArray({ min: 1, max: 50 }).withMessage('Choose at least one item'),
+  body('product_type').optional({ values: 'falsy' }).isString().trim().isLength({ max: 60 }).withMessage('Choose a product type'),
+  body('discount_percent').if(body('product_type').exists({ values: 'falsy' })).isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent'),
+  body('items.*.expiry_date').optional({ values: 'falsy' }).custom(isCalendarDate).withMessage('Expiry date is not valid'),
   body('items.*.product_id').isInt({ min: 1 }).withMessage('Choose items from your catalog'),
   body('items.*.discount_percent').isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent'),
   body('publish').isIn(['now', 'later']).withMessage('Choose when to publish'),

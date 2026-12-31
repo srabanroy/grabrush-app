@@ -4,7 +4,8 @@ const { pool } = require('../database');
 const logger = require('./logger');
 const { notify } = require('./notifications');
 const { today, zonedTime, addDays, dateOnly } = require('./dates');
-const { isDineIn, clockTime } = require('./listings');
+const config = require('./config');
+const { isDineIn, clockTime, isGrocery, freshEnough } = require('./listings');
 
 class OfferError extends Error {
   constructor(status, message) {
@@ -53,16 +54,31 @@ async function createOffers(vendorId, input, timeZone) {
   const randomMin = hasRange ? Number(input.random_min) : null;
   const randomMax = hasRange ? Number(input.random_max) : null;
   if (hasRange && !(randomMin <= randomMax)) throw new OfferError(400, 'The lowest discount must not be above the highest');
-  if (new Set(input.items.map(i => Number(i.product_id))).size !== input.items.length) throw new OfferError(400, 'Each item can only be chosen once');
+  const byType = input.product_type || null;
+  if (!byType && new Set(input.items.map(i => Number(i.product_id))).size !== input.items.length) throw new OfferError(400, 'Each item can only be chosen once');
 
   const db = await pool.getConnection();
   const ids = [];
   try {
     await db.beginTransaction();
-    for (const item of input.items) {
+    let items = input.items;
+    if (byType) {
+      const [rows] = await db.execute("SELECT id FROM products WHERE vendor_id = ? AND category = 'grocery' AND product_type = ? ORDER BY id", [vendorId, byType]);
+      if (!rows.length) throw new OfferError(404, `You have no items of type ${byType}`);
+      items = rows.map(r => ({ product_id: r.id, discount_percent: input.discount_percent }));
+    }
+    for (const item of items) {
       // Locking the product keeps two requests from both passing the overlap check.
       const [[product]] = await db.execute('SELECT * FROM products WHERE id = ? AND vendor_id = ? FOR UPDATE', [Number(item.product_id), vendorId]);
       if (!product) throw new OfferError(404, 'Choose items from your own catalog');
+      // A type offer leaves out brands too close to expiry; a chosen grocery needs its expiry date confirmed.
+      if (byType && !freshEnough(product, timeZone)) continue;
+      if (!byType && isGrocery(product)) {
+        if (!item.expiry_date) throw new OfferError(400, `Enter the expiry date of ${product.name}`);
+        product.expiry_date = item.expiry_date;
+        if (!freshEnough(product, timeZone)) throw new OfferError(400, `${product.name} has less than ${config.minGroceryExpiryHours} hours before it expires, so it can't be sold`);
+        await db.execute('UPDATE products SET expiry_date = ? WHERE id = ?', [item.expiry_date, product.id]);
+      }
       const percent = Number(item.discount_percent);
       if (hasRange && (percent < randomMin || percent > randomMax)) throw new OfferError(400, 'The discount is outside the random range');
       checkDineInHours(product, input);
@@ -72,6 +88,7 @@ async function createOffers(vendorId, input, timeZone) {
         ...times, repeats: input.repeats || 'none', repeatDay: input.offer_date.slice(8), seriesId: null
       }));
     }
+    if (!ids.length) throw new OfferError(409, `Every ${byType} item is too close to its expiry date`);
     await db.query('UPDATE offers SET series_id = id WHERE id IN (?)', [ids]);
     await db.commit();
   } catch (error) {

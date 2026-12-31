@@ -2,6 +2,29 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## December 31, 2026 (branch `claude/amazing-fermat-xdzmks`): offers by product type, and a 36-hour expiry cutoff
+
+Built on `main` at `7b60ad5`.
+
+### Check before merging or deploying
+
+- **Groceries now sell until 36 hours before the end of their expiry day**, not 3 days before. `minGroceryExpiryDays` in
+  `api/src/config.js` is now `minGroceryExpiryHours`.
+- **New column `products.product_type`**, added on start-up. Existing groceries have none until the vendor sets it.
+- **The phone app** must send `expiry_date` for each grocery in `POST /vendor/offers` `items`, or it gets a 400.
+
+### Added
+
+**Offers by product type.** Grocery products get a "Product type" ("Whole milk"). The offer form can now discount specific items
+(one brand) or every item of a type, any brand. A type offer covers the matching items at the time it is made, and leaves out
+items too close to expiry. Discounting a specific grocery asks for its expiry date and saves it to the product.
+Files: `api/src/offers.js`, `api/src/vendorRoutes.js`, `api/src/bootstrap.js`, `web/public/vendor-offers.js`,
+`web/public/vendor-schedule-offer.html`, `web/public/product-form.js`, `api/scripts/demo.js`.
+
+### Changed
+
+**36-hour expiry cutoff** in place of 3 days. Files: `api/src/listings.js`, `api/src/config.js`, `api/src/vendorRoutes.js`.
+
 ## December 30, 2026 (branch `claude/great-curie-g9uhgm`): new referral reward and hunger donations
 
 Built on `main` at `0705aa7`.
