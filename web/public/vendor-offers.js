@@ -3,6 +3,7 @@
   const form = document.getElementById('offerForm');
   const $ = id => document.getElementById(id);
   const picks = new Map(); // Chosen product id to its random discount.
+  const expiries = new Map(); // Chosen grocery id to the expiry date the vendor confirmed.
   let products = [];
   let offers = [];
   let editing = null;
@@ -12,21 +13,33 @@
   const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return localDate(d); };
   const value = name => form.elements[name].value;
   const isRandom = () => !editing && value('mode') === 'random';
+  const byType = () => !editing && value('scope') === 'type';
+  const isGrocery = p => p.category === 'grocery';
+  const types = () => [...new Set(products.filter(p => isGrocery(p) && p.product_type).map(p => p.product_type))].sort();
+  const sameType = p => isGrocery(p) && (p.product_type || '').toLowerCase() === value('product_type').toLowerCase();
+  // Matches the server: an item is good until the end of its expiry day and stops selling 36 hours before.
+  const tooClose = date => !date || new Date(`${date}T23:59`) - Date.now() < 36 * 3600000;
+  const chosen = () => products.filter(p => (byType() ? sameType(p) && !tooClose(dateOf(p)) : picks.has(p.id)));
+  const dateOf = p => (byType() ? (p.expiry_date || '').slice(0, 10) : expiries.get(p.id) ?? (p.expiry_date || '').slice(0, 10));
+  const needsExpiry = p => !editing && !byType() && isGrocery(p);
   const range = () => [Math.ceil(Number(value('random_min'))), Math.floor(Number(value('random_max')))];
   const validRange = () => { const [min, max] = range(); return min >= 1 && max <= 95 && min <= max; };
 
   function roll() {
     const [min, max] = range();
     for (const id of picks.keys()) picks.set(id, validRange() ? min + Math.floor(Math.random() * (max - min + 1)) : null);
+    typePercent = validRange() ? min + Math.floor(Math.random() * (max - min + 1)) : null;
   }
 
-  const percentFor = id => (isRandom() ? picks.get(id) : Number(value('percent')));
+  let typePercent = null; // One random discount for a whole type.
+  const percentFor = id => (isRandom() ? (byType() ? typePercent : picks.get(id)) : Number(value('percent')));
 
   function drawItems() {
     const term = $('itemSearch').value.trim().toLowerCase();
-    const list = products.filter(p => p.name.toLowerCase().includes(term));
+    const label = p => (p.brand ? `${p.brand} ${p.name}` : p.name);
+    const list = products.filter(p => label(p).toLowerCase().includes(term));
     $('itemList').innerHTML = list.length ? list.map(p => `<label><input type="checkbox" value="${p.id}" ${picks.has(p.id) ? 'checked' : ''}>
-      <span>${esc(p.name)}</span><span>${money(p.price)}</span></label>`).join('')
+      <span>${esc(label(p))}</span><span>${money(p.price)}</span></label>`).join('')
       : `<p>${products.length ? 'No items match.' : 'Add a product first. <a href="/vendor/products/new">Add a product</a>'}</p>`;
   }
 
@@ -36,15 +49,24 @@
     $('manualFields').hidden = isRandom();
     $('randomFields').hidden = !isRandom();
     $('submitButton').textContent = editing ? 'Save changes' : later ? 'Schedule' : 'Publish now';
-    const rows = products.filter(p => picks.has(p.id)).map(p => {
+    $('scopeField').hidden = !!editing || !types().length;
+    $('pickItems').hidden = byType();
+    $('typeField').hidden = !byType();
+    const list = chosen();
+    const withExpiry = list.some(needsExpiry);
+    const rows = list.map(p => {
       const percent = percentFor(p.id);
       const service = p.dine_in_enabled ? 1 + Number(p.service_charge_percent) / 100 : 1;
       const ok = percent >= 1 && percent <= 95;
-      return `<tr><td>${esc(p.name)}</td><td>${money(p.price * service)}</td><td>${ok ? `${percent}%` : '–'}</td>
+      const date = dateOf(p);
+      const badge = !isGrocery(p) || !date ? '' : tooClose(date) ? ' <span class="offer-state expired">Too close to expiry</span>'
+        : GR.daysLeft(date) <= 7 ? ' <span class="offer-state expiring">Close to expiry</span>' : '';
+      const expiry = needsExpiry(p) ? `<td><input type="date" data-expiry="${p.id}" value="${esc(date)}" required aria-label="Expiry date of ${esc(p.name)}"></td>` : withExpiry ? '<td></td>' : '';
+      return `<tr><td>${esc(p.brand ? `${p.brand} ${p.name}` : p.name)}${badge}</td>${expiry}<td>${money(p.price * service)}</td><td>${ok ? `${percent}%` : '–'}</td>
         <td><strong>${ok ? money(p.price * (1 - percent / 100) * service) : '–'}</strong></td></tr>`;
     });
-    $('preview').innerHTML = rows.length ? `<table class="offers-table"><thead><tr><th>Item</th><th>Before</th><th>Discount</th><th>After</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
-      : '<p class="offers-hint">Choose an item to see its new price.</p>';
+    $('preview').innerHTML = rows.length ? `<table class="offers-table"><thead><tr><th>Item</th>${withExpiry ? '<th>Expiry date</th>' : ''}<th>Before</th><th>Discount</th><th>After</th></tr></thead><tbody>${rows.join('')}</tbody></table>`
+      : `<p class="offers-hint">${byType() ? 'No items of this type can be sold right now.' : 'Choose an item to see its new price.'}</p>`;
   }
 
   const repeatText = { none: '', daily: ', repeats every day', weekly: ', repeats every week', monthly: ', repeats every month' };
@@ -78,6 +100,7 @@
     $('cancelEdit').hidden = !offer;
     $('formError').textContent = '';
     picks.clear();
+    expiries.clear();
     if (offer) {
       picks.set(offer.productId, null);
       form.elements.offer_date.value = offer.date;
@@ -103,6 +126,8 @@
   form.addEventListener('input', event => {
     const { target } = event;
     if (target.id === 'itemSearch') { drawItems(); return; }
+    // Redrawn on change instead, so typing a date keeps focus.
+    if (target.dataset.expiry) { expiries.set(Number(target.dataset.expiry), target.value); return; }
     if (target.type === 'checkbox') {
       const id = Number(target.value);
       if (target.checked) picks.set(id, null); else picks.delete(id);
@@ -112,6 +137,7 @@
     if (['mode', 'random_min', 'random_max'].includes(target.name)) roll();
     draw();
   });
+  form.addEventListener('change', event => { if (event.target.dataset.expiry) draw(); });
   $('reroll').addEventListener('click', () => { roll(); draw(); });
   $('cancelEdit').addEventListener('click', () => setEditing(null));
 
@@ -119,7 +145,10 @@
     event.preventDefault();
     const error = $('formError');
     error.textContent = '';
-    if (!picks.size) { error.textContent = 'Choose at least one item.'; return; }
+    const list = chosen();
+    if (!list.length) { error.textContent = byType() ? 'No items of this type can be sold right now.' : 'Choose at least one item.'; return; }
+    const stale = list.find(p => needsExpiry(p) && tooClose(dateOf(p)));
+    if (stale) { error.textContent = dateOf(stale) ? `${stale.name} expires in less than 36 hours, so it can't be sold.` : `Enter the expiry date of ${stale.name}.`; return; }
     if (isRandom() && !validRange()) { error.textContent = 'Set a range between 1 and 95 percent, lowest first.'; return; }
     const later = editing ? editing.state === 'scheduled' : value('publish') === 'later';
     const body = {
@@ -136,7 +165,8 @@
       } else {
         const result = await request('/vendor/offers', { method: 'POST', body: {
           ...body, publish: value('publish'), repeats: value('repeats'),
-          items: [...picks.keys()].map(id => ({ product_id: id, discount_percent: percentFor(id) })),
+          ...(byType() ? { product_type: value('product_type'), discount_percent: percentFor(null) }
+            : { items: list.map(p => ({ product_id: p.id, discount_percent: percentFor(p.id), ...(isGrocery(p) ? { expiry_date: dateOf(p) } : {}) })) }),
           ...(isRandom() ? { random_min: range()[0], random_max: range()[1] } : {})
         } });
         const ids = result.offers.map(o => `#${o.id}`).join(', ');
@@ -167,7 +197,11 @@
 
   reset();
   draw();
-  request('/vendor/products').then(({ data }) => { products = data; drawItems(); draw(); })
+  request('/vendor/products').then(({ data }) => {
+    products = data;
+    $('typeSelect').innerHTML = types().map(t => `<option>${esc(t)}</option>`).join('');
+    drawItems(); draw();
+  })
     .catch(failure => { $('itemList').innerHTML = `<p>${esc(failure.message)}</p>`; });
   loadOffers().catch(failure => GR.toast(failure.message, true));
   setInterval(() => { if (!document.hidden) loadOffers().catch(() => {}); }, 30000);

@@ -1,7 +1,7 @@
 // What customers can buy: vendors' real mystery boxes and products, priced on the server.
 const { pool } = require('../database');
 const config = require('./config');
-const { dateOnly, daysUntil, today, zonedTime } = require('./dates');
+const { dateOnly, today, zonedTime } = require('./dates');
 
 const toCents = value => Math.round(Number(value) * 100);
 
@@ -39,10 +39,10 @@ const stillOpen = row => {
 
 const isGrocery = product => product.category === 'grocery';
 
-// Groceries need an expiry date at least a few days away, counted in the store's time zone.
-function freshEnough(product, timeZone = product.time_zone) {
+// Groceries are good until the end of their expiry day in the store's time zone, and stop selling 36 hours before that.
+function freshEnough(product, timeZone = product.time_zone, now = new Date()) {
   return !isGrocery(product) ||
-    (!!product.expiry_date && daysUntil(product.expiry_date, timeZone) >= config.minGroceryExpiryDays);
+    (!!product.expiry_date && zonedTime(dateOnly(product.expiry_date), '23:59', timeZone) - now >= config.minGroceryExpiryHours * 3600000);
 }
 
 function vendorFields(row) {

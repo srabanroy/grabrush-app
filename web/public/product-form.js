@@ -1,7 +1,7 @@
 // Shared by the add and edit product pages: grocery fields, sale price and a preview of the customer's card.
 const ProductForm = (() => {
   const AISLES = ['Produce', 'Dairy & eggs', 'Bakery', 'Meat & seafood', 'Pantry', 'Frozen', 'Drinks', 'Snacks', 'Other'];
-  const MIN_DAYS = 3;
+  const MIN_HOURS = 36;
   const MIN_SERVICE = 10;
 
   const groceryFields = `
@@ -9,9 +9,12 @@ const ProductForm = (() => {
       <legend>Grocery details</legend>
       <label>Brand* <input type="text" name="brand" maxlength="100"></label>
       <label>Size or weight <input type="text" name="size" maxlength="60" placeholder="16 oz"></label>
+      <label>Product type <input type="text" name="product_type" maxlength="60" list="productTypes" placeholder="Whole milk"></label>
+      <datalist id="productTypes"></datalist>
+      <p class="hint">What the item is, whatever the brand. Use the same type for every brand so one offer can discount them all.</p>
       <label>Aisle <select name="grocery_type">${AISLES.map(a => `<option>${a}</option>`).join('')}</select></label>
       <label>Expiry date* <input type="date" name="expiry_date"></label>
-      <p class="hint">Must be at least ${MIN_DAYS} days away. We stop selling the item once it gets closer than that. Customers pick groceries up within 24 hours of ordering.</p>
+      <p class="hint">We stop selling the item ${MIN_HOURS} hours before the end of its expiry day, and show "Close to expiry" in its last 7 days. Customers pick groceries up within 24 hours of ordering.</p>
     </fieldset>`;
 
   const dineInFields = `
@@ -42,7 +45,7 @@ const ProductForm = (() => {
     const pickup = row('pickup_start_time');
     const preview = form.querySelector('[data-listing-preview]');
     preview.innerHTML = '<h2 class="preview-title">What customers will see</h2><div class="listing-preview"></div>';
-    elements.expiry_date.min = dateInDays(MIN_DAYS);
+    elements.expiry_date.min = dateInDays(1);
 
     const number = name => Number(elements[name].value) || 0;
     const local = name => (elements[name].value ? new Date(elements[name].value) : null);
@@ -101,6 +104,7 @@ const ProductForm = (() => {
     function fill(product) {
       elements.brand.value = product.brand || '';
       elements.size.value = product.size || '';
+      elements.product_type.value = product.product_type || '';
       elements.grocery_type.value = AISLES.includes(product.grocery_type) ? product.grocery_type : 'Other';
       elements.expiry_date.value = product.expiry_date ? product.expiry_date.slice(0, 10) : '';
       elements.dine_in_enabled.value = product.dine_in_enabled ? 'true' : 'false';
@@ -119,6 +123,11 @@ const ProductForm = (() => {
         if (option.value !== elements.category.value && (option.value === 'grocery') !== grocer) option.remove();
       });
       refresh();
+    }).catch(error => console.error(error));
+
+    GR.request('/vendor/products').then(({ data }) => {
+      const types = [...new Set(data.map(p => p.product_type).filter(Boolean))].sort();
+      form.querySelector('#productTypes').innerHTML = types.map(t => `<option value="${GR.esc(t)}">`).join('');
     }).catch(error => console.error(error));
 
     refresh();

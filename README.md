@@ -447,8 +447,12 @@ worked out in `src/insights.js`.
 
 ## Groceries
 
-A product in the `grocery` category needs a brand and an `expiry_date` at least 3 days away (`minGroceryExpiryDays` in
-`src/config.js`), counted in the store's own time zone. It is hidden and can't be bought once it gets closer than that.
+A product in the `grocery` category needs a brand and an `expiry_date`. It is good until the end of that day in the store's own
+time zone, and is hidden and can't be bought once fewer than 36 hours are left (`minGroceryExpiryHours` in `src/config.js`).
+Customers see a red "Close to expiry" sticker in its last 7 days. An optional `product_type` ("Whole milk") groups the same
+item across brands: an offer can discount one brand (its expiry date has to be confirmed in the offer form) or every item of a
+type (`product_type` and `discount_percent` in place of `items`), which makes one offer per matching item that isn't too close
+to expiry.
 Groceries are picked up within 24 hours of ordering. Pickup reminders go out in the app and by email 3 hours and 1 hour
 before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to stores that haven't sent theirs yet.
 

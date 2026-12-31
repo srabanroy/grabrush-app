@@ -28,3 +28,5 @@
 .offer-state { margin-left: 8px; padding: 3px 10px; border-radius: 8px; background: #e3e9e5; font-size: 14px; font-weight: 700; }
 .offer-state.live { background: var(--leaf); color: #fff; }
 .offer-state.scheduled { background: var(--gold); }
+.offer-state.expiring { background: #c0392b; color: #fff; }
+.offer-state.expired { background: #555; color: #fff; }

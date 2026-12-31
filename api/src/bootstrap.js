@@ -192,6 +192,8 @@ async function initDatabase() {
   await ensureColumn('products','brand','brand VARCHAR(100) NULL');
   await ensureColumn('products','size','size VARCHAR(60) NULL');
   await ensureColumn('products','grocery_type','grocery_type VARCHAR(60) NULL');
+  // What the item is, whatever the brand ("Whole milk"). Offers can discount every item of a type.
+  await ensureColumn('products','product_type','product_type VARCHAR(60) NULL');
   await ensureColumn('products','expiry_date','expiry_date DATE NULL');
 
   // Dine-in: hours are the store's local time, every day
