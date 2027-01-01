@@ -61,7 +61,7 @@ const yesterday = () => addDays(today(), -1);
 const ledgerSum = async () => Number((await h.one('SELECT COALESCE(SUM(amount), 0) AS s FROM transactions')).s);
 
 test('roles are enforced on every endpoint, and a changed role applies at once', async () => {
-  for (const path of ['/staff', '/audit', '/ledger', '/ledger.csv', '/settlements', '/rewards', '/contacts.csv']) {
+  for (const path of ['/staff', '/audit', '/ledger', '/ledger.csv', '/settlements', '/rewards', '/rules', '/contacts.csv']) {
     assert.equal((await asSupport('GET', path)).status, 403, path);
     assert.equal((await asAdmin('GET', path)).status, 200, path);
   }
@@ -155,21 +155,22 @@ test('daily settlement pays each vendor once, after refunds and commission', asy
 });
 
 test('admins set the standard commission, and a vendor\'s own rate comes first', async () => {
-  assert.equal((await asSupport('PUT', '/commission', { percent: 5 })).status, 403);
-  for (const percent of ['', -1, 101]) assert.equal((await asAdmin('PUT', '/commission', { percent })).status, 400);
-  assert.equal((await asAdmin('PUT', '/commission', { percent: '12.5' })).status, 200);
+  const setPercent = (percent, as = asAdmin) => as('PUT', '/rules', { changes: { 'commission.percent': percent } });
+  assert.equal((await setPercent(5, asSupport)).status, 403);
+  for (const percent of ['', -1, 101]) assert.equal((await setPercent(percent)).status, 400);
+  assert.equal((await setPercent('12.5')).status, 200);
   await pickedUp((await buy(customer.id, { price: 20 })).id);
   const [first] = await settlements.createSettlements(yesterday());
   assert.equal((await settlements.getSettlement(first)).commission, 2.5);
 
-  await asAdmin('PUT', '/commission', { percent: 20 });
+  await setPercent(20);
   assert.equal((await settlements.getSettlement(first)).commission, 2.5, 'earlier payouts keep their rate');
   await h.pool.query("UPDATE settlements SET period_date = period_date - INTERVAL 1 DAY");
   await h.pool.query('UPDATE vendors SET commission_percent = 0');
   await pickedUp((await buy(customer.id, { price: 20 })).id);
   const [second] = await settlements.createSettlements(yesterday());
   assert.equal((await settlements.getSettlement(second)).payout, 20);
-  assert.ok((await asAdmin('GET', '/audit')).data.entries.some(e => e.action === 'commission.change'));
+  assert.ok((await asAdmin('GET', '/audit')).data.entries.some(e => e.action === 'rules.change'));
 });
 
 test('a failed payout is retried, then waits for a person', async () => {
@@ -255,7 +256,7 @@ test('a friend\'s first order earns the inviter 10% off 3 orders, once, up to th
   await signIn();
   const { enabled, rules } = (await asCustomer('GET', '/api/rewards')).data;
   assert.deepEqual([enabled, rules.percent, rules.orders, rules.maxRewards], [true, 10, 3, 10]);
-  assert.equal((await asAdmin('PUT', '/rewards/rules', { ...rules, enabled: false })).status, 200);
+  assert.equal((await asAdmin('PUT', '/rules', { changes: { 'referrals.enabled': false } })).status, 200);
   assert.equal((await asCustomer('GET', '/api/rewards')).data.link, null);
   await saveSetting('referrals', { enabled: true, percent: 10, orders: 3, maxRewards: 1, creditDays: 30 });
   const { link } = (await asCustomer('GET', '/api/rewards')).data;
@@ -348,9 +349,9 @@ test('the dashboard adds up sales, income and orders, and hides money from suppo
   // Two $1 platform fees, the third came back. 10% of $40, less the $2 credit.
   assert.deepEqual(insights.income, { fees: 2, commission: 4, credit: 2, total: 4 });
   // 1% of the $4 commission. "both" splits it in half.
-  assert.deepEqual(insights.donations, { animal: 0, human: 0, notChosen: 0.04 });
+  assert.deepEqual(insights.donations, { percent: 1, animal: 0, human: 0, notChosen: 0.04 });
   await h.pool.query("UPDATE users SET donation_cause = 'both' WHERE id = ?", [customer.id]);
-  assert.deepEqual((await asAdmin('GET', '/insights?days=7')).data.insights.donations, { animal: 0.02, human: 0.02, notChosen: 0 });
+  assert.deepEqual((await asAdmin('GET', '/insights?days=7')).data.insights.donations, { percent: 1, animal: 0.02, human: 0.02, notChosen: 0 });
   assert.deepEqual(insights.outcomes, { done: 1, waiting: 1, missed: 0, notServed: 0, cancelled: 1 });
   assert.deepEqual(insights.topStores, [{ id: vendor.id, name: 'Corner Bakery', orders: 2, sales: 40, rating: 2 }]);
   assert.equal(insights.byDay.length, 7);
@@ -390,9 +391,8 @@ test('commission is 5% of each order or $1, whichever is more, and never more th
   assert.equal((await asVendor('GET', '/vendor/insights/data')).data.earned, 51.5);
   assert.equal((await asVendor('GET', '/vendor/account/summary')).data.data.stats.monthlyPayout, 51.5);
 
-  assert.equal((await asAdmin('PUT', '/commission', { percent: 6, minimum: 101 })).status, 400);
-  const changed = (await asAdmin('PUT', '/commission', { percent: 6, minimum: 2 })).data;
-  assert.deepEqual([changed.percent, changed.minimum], [6, 2]);
+  assert.equal((await asAdmin('PUT', '/rules', { changes: { 'commission.percent': 6, 'commission.minimum': 101 } })).status, 400);
+  assert.equal((await asAdmin('PUT', '/rules', { changes: { 'commission.percent': 6, 'commission.minimum': 2 } })).status, 200);
   const { commissionPercent, commissionMinimum } = (await asAdmin('GET', '/settlements')).data;
   assert.deepEqual([commissionPercent, commissionMinimum], [6, 2]);
   assert.equal((await settlements.getSettlement(id)).commission, 3.5, 'an earlier payout keeps its terms');

@@ -1,8 +1,6 @@
 // Shared by the add and edit product pages: grocery fields, sale price and a preview of the customer's card.
 const ProductForm = (() => {
   const AISLES = ['Produce', 'Dairy & eggs', 'Bakery', 'Meat & seafood', 'Pantry', 'Frozen', 'Drinks', 'Snacks', 'Other'];
-  const MIN_HOURS = 36;
-  const MIN_SERVICE = 10;
 
   const groceryFields = `
     <fieldset class="grocery-fields" hidden>
@@ -14,7 +12,7 @@ const ProductForm = (() => {
       <p class="hint">What the item is, whatever the brand. Use the same type for every brand so one offer can discount them all.</p>
       <label>Aisle <select name="grocery_type">${AISLES.map(a => `<option>${a}</option>`).join('')}</select></label>
       <label>Expiry date* <input type="date" name="expiry_date"></label>
-      <p class="hint">We stop selling the item ${MIN_HOURS} hours before the end of its expiry day, and show "Close to expiry" in its last 7 days. Customers pick groceries up within 24 hours of ordering.</p>
+      <p class="hint"><span data-grocery-rules></span></p>
     </fieldset>`;
 
   const dineInFields = `
@@ -23,8 +21,8 @@ const ProductForm = (() => {
       <label>Eat at your place? <select name="dine_in_enabled"><option value="false">No, pickup only</option><option value="true">Yes, dine-in only</option></select></label>
       <label data-dine-in>Dine-in from* <input type="time" name="dine_in_start"></label>
       <label data-dine-in>Dine-in allowed until* <input type="time" name="dine_in_end"></label>
-      <label data-dine-in>Service charge (%)* <input type="number" name="service_charge_percent" min="${MIN_SERVICE}" max="50" step="0.01" value="${MIN_SERVICE}"></label>
-      <p class="hint" data-dine-in>These hours apply every day. We stop selling the item for the day once they end. The service charge is at least ${MIN_SERVICE}%, and the price customers see includes it.</p>
+      <label data-dine-in>Service charge (%)* <input type="number" name="service_charge_percent" min="0" step="0.01"></label>
+      <p class="hint" data-dine-in>These hours apply every day. We stop selling the item for the day once they end. <span data-service-rules></span>The price customers see includes the service charge.</p>
       <p class="hint" data-dine-in role="status" data-breakdown></p>
     </fieldset>`;
 
@@ -47,6 +45,7 @@ const ProductForm = (() => {
     preview.innerHTML = '<h2 class="preview-title">What customers will see</h2><div class="listing-preview"></div>';
     elements.expiry_date.min = dateInDays(1);
 
+    let rules = null;
     const number = name => Number(elements[name].value) || 0;
     const local = name => (elements[name].value ? new Date(elements[name].value) : null);
 
@@ -62,12 +61,13 @@ const ProductForm = (() => {
       form.querySelectorAll('[data-dine-in]').forEach(el => { el.hidden = !dineIn; });
       elements.dine_in_start.required = elements.dine_in_end.required = elements.service_charge_percent.required = dineIn;
       // A hidden field must not stop the form from being sent.
-      elements.service_charge_percent.min = dineIn ? MIN_SERVICE : 0;
+      elements.service_charge_percent.min = dineIn && rules ? rules.minServicePercent : 0;
+      elements.service_charge_percent.max = dineIn && rules ? rules.maxServicePercent : '';
       grocery.hidden = !isGrocery;
       pickup.hidden = isGrocery || dineIn;
       elements.brand.required = elements.expiry_date.required = isGrocery;
       const price = number('price');
-      const discount = Math.min(number('discount'), 95);
+      const discount = Math.min(number('discount'), rules ? rules.maxDiscountPercent : 100);
       const service = dineIn ? number('service_charge_percent') : 0;
       const food = price * (1 - discount / 100);
       form.querySelector('[data-breakdown]').textContent = dineIn && price > 0
@@ -81,6 +81,8 @@ const ProductForm = (() => {
         image: imageUrl(), isPremium: ['true', '1'].includes(elements.is_premium.value),
         brand: isGrocery ? elements.brand.value : '', size: isGrocery ? elements.size.value : '',
         freshUntil: isGrocery ? elements.expiry_date.value : null,
+        closeToExpiry: !!rules && isGrocery && !!elements.expiry_date.value && GR.daysLeft(elements.expiry_date.value) <= rules.closeToExpiryDays,
+        pickupHours: rules && rules.defaultPickupHours,
         dineIn, servicePercent: service,
         originalPrice: price * (1 + service / 100), price: food * (1 + service / 100), savePercent: Math.round(discount),
         quantity: number('quantity'),
@@ -89,6 +91,20 @@ const ProductForm = (() => {
       // The preview is a picture of the card, so nothing in it can be pressed or focused.
       preview.querySelector('.listing-preview').inert = true;
     }
+
+    // Until the rules arrive the charge may be empty or below the minimum. The server checks it again.
+    function raiseService() {
+      if (rules && number('service_charge_percent') < rules.minServicePercent) elements.service_charge_percent.value = rules.minServicePercent;
+    }
+
+    GR.rules().then(current => {
+      rules = current;
+      elements.discount.max = rules.maxDiscountPercent;
+      form.querySelector('[data-grocery-rules]').textContent = `We stop selling the item ${rules.minGroceryExpiryHours} hours before the end of its expiry day, and show "Close to expiry" in its last ${rules.closeToExpiryDays} days. Customers pick groceries up within ${rules.defaultPickupHours} hours of ordering.`;
+      form.querySelector('[data-service-rules]').textContent = `The service charge is ${rules.minServicePercent}% to ${rules.maxServicePercent}%. `;
+      raiseService();
+      refresh();
+    }).catch(error => GR.toast(error.message, true));
 
     form.addEventListener('input', event => {
       if (event.target.name === 'sale_price') {
@@ -110,7 +126,8 @@ const ProductForm = (() => {
       elements.dine_in_enabled.value = product.dine_in_enabled ? 'true' : 'false';
       elements.dine_in_start.value = (product.dine_in_start || '').slice(0, 5);
       elements.dine_in_end.value = (product.dine_in_end || '').slice(0, 5);
-      elements.service_charge_percent.value = Math.max(Number(product.service_charge_percent) || 0, MIN_SERVICE);
+      elements.service_charge_percent.value = Number(product.service_charge_percent) || 0;
+      raiseService();
       showSalePrice();
       refresh();
     }

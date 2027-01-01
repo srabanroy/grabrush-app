@@ -38,9 +38,9 @@
   }
 
   const CAUSES = [['animal', 'Animal hunger'], ['human', 'Human hunger'], ['both', 'Both']];
-  function donationCard({ donationCause }) {
+  function donationCard({ donationCause, donationPercent }) {
     return `<section class="my-order"><h2>Your hunger donation</h2>
-      <p>We give 1% of our profit to fight hunger. ${donationCause ? 'Your share goes to:' : 'Choose where your share goes:'}</p>
+      <p>We give ${donationPercent}% of our profit to fight hunger. ${donationCause ? 'Your share goes to:' : 'Choose where your share goes:'}</p>
       <div role="radiogroup" aria-label="Where your share goes">${CAUSES.map(([value, label]) =>
         `<label class="check-row"><input type="radio" name="donationCause" value="${value}" ${donationCause === value ? 'checked' : ''}> ${label}</label>`).join('')}</div></section>`;
   }

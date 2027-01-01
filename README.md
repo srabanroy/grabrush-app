@@ -420,7 +420,7 @@ A product's discount is a percentage off its price. Dates are stored in UTC.
 - An offer is on sale from `publish_at` until `ends_at`. That is worked out from the time on every request, so nothing has to
   run at midnight. The once-a-minute upkeep only plans the next repeat and sends deal alerts. Slots use the store's time zone.
 - Dine-in items are sold for today's dine-in hours only, and the price includes the service
-  charge: at least 10% of the discounted price (`minServicePercent` in `src/config.js`). Stores can set up to 50%.
+  charge: at least 10% of the discounted price and at most 50%. Admins change both.
 - A dine-in order not marked as served 30 minutes after its slot becomes `unfulfilled` and is partly refunded, at the vendor's
   rate (10% or more, `vendors.dine_in_refund_percent`).
 
@@ -435,7 +435,7 @@ the store. The server checks the window. Stores can still mark an order as picke
 After pickup the customer can give 1 to 5 stars for pickup, quality and quantity, each on its own, or skip. A skipped order can
 still be rated from My orders. Dine-in orders are rated on service instead of pickup, once the store marks them as served. Each
 order is rated once (`ratings` table), and the store sees it on the Orders page. Customers see a store's average once 5 orders are
-rated (`minRatingsShown` in `src/config.js`).
+rated (admins can change that number).
 
 ## Dashboards
 
@@ -448,7 +448,7 @@ worked out in `src/insights.js`.
 ## Groceries
 
 A product in the `grocery` category needs a brand and an `expiry_date`. It is good until the end of that day in the store's own
-time zone, and is hidden and can't be bought once fewer than 36 hours are left (`minGroceryExpiryHours` in `src/config.js`).
+time zone, and is hidden and can't be bought once fewer than 36 hours are left (admins can change that).
 Customers see a red "Close to expiry" sticker in its last 7 days. An optional `product_type` ("Whole milk") groups the same
 item across brands: an offer can discount one brand (its expiry date has to be confirmed in the offer form) or every item of a
 type (`product_type` and `discount_percent` in place of `items`), which makes one offer per matching item that isn't too close
@@ -469,12 +469,13 @@ before the deadline. `DEFAULT_TIME_ZONE` (default `America/New_York`) applies to
   transfer is tried 5 times, then waits for an admin. A vendor needs a Stripe account ID (`acct_...`) on their record.
 - A store that signs up itself stays hidden, and isn't paid, until an admin presses Approve store on its record. Stores an admin adds are approved already.
 - Deleting an account erases the person's details and keeps the orders and payments.
-- Referrals start on. When a friend someone invited picks up their first order, the inviter gets 10% off their next 3 orders, for up to 10 friends. The friend gets nothing. The discount applies at checkout by itself; the customer can remove it for one order. Admins change the percent, the number of orders and the cap, or turn referrals off, under Referrals and codes. Discounts and credit lower what the customer pays, never what the vendor earns.
+- Referrals start on. When a friend someone invited picks up their first order, the inviter gets 10% off their next 3 orders, for up to 10 friends. The friend gets nothing. The discount applies at checkout by itself; the customer can remove it for one order. Admins change the percent, the number of orders and the cap, or turn referrals off, under Business rules. Discounts and credit lower what the customer pays, never what the vendor earns.
+- Business rules: admins change the commission, platform fee, referral reward, cancellation limit, pickup and expiry times, dine-in charges and refunds, highest discount, rating and stock limits and the donation share on one page, without a release. The numbers in this README are where they start. To add a rule, put its starting value in `api/src/config.js` and describe it in `GROUPS` in `api/src/settings.js`. Read it as `config.name` when it is needed; never copy it when the API starts.
 - Hunger donations: GrabRush gives 1% of its profit to fight hunger. Each customer chooses animal hunger, human hunger or both when they sign up, and can change it on `/account`. The admin dashboard shows 1% of the commission from each cause's customers for the chosen period; "both" is split in half.
 
 | Setting | What it does |
 | --- | --- |
-| `COMMISSION_PERCENT`, `COMMISSION_MINIMUM` | GrabRush's share of each order (all that a customer buys from one store in one checkout): the percentage, or the minimum in dollars if that is more. Default `5` and `1`. Never more than the order itself. Only starting values: once an admin changes the commission under Payouts, that wins. Admins can also set a rate per vendor; `0` means no commission. |
+| `COMMISSION_PERCENT`, `COMMISSION_MINIMUM` | GrabRush's share of each order (all that a customer buys from one store in one checkout): the percentage, or the minimum in dollars if that is more. Default `5` and `1`. Never more than the order itself. Only starting values: once an admin changes the commission under Business rules, that wins. Admins can also set a rate per vendor; `0` means no commission. |
 | `INBOUND_EMAIL_SECRET` | Turns on `POST /inbound/email`, for a mail service to deliver support email as JSON (`from`, `subject`, `text`, `messageId`) with the secret in `X-Inbound-Secret`. |
 
 ## Try it on your computer

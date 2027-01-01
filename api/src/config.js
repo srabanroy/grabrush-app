@@ -1,4 +1,5 @@
-// Business rules and environment-driven settings in one place.
+// Environment-driven settings, and where each business rule starts. Admins change the rules in the back office:
+// settings.js writes the saved values onto this object, so read them when needed (config.x) and never copy them on start-up.
 const crypto = require('crypto');
 
 function cents(value, fallback) {
@@ -58,6 +59,11 @@ module.exports = {
   minDineInRefundPercent: 10,
   // Every dine-in item carries at least this service charge. Stores can set more.
   minServicePercent: 10,
+  maxServicePercent: 50,
+  // The highest discount a store can put on an item or offer.
+  maxDiscountPercent: 95,
+  // Groceries this close to their expiry day are tagged "Close to expiry".
+  closeToExpiryDays: 7,
   // A store's average shows to customers once this many orders are rated, so one order can't define it.
   minRatingsShown: 5,
   // Stores averaging under this are listed on the admin dashboard.
@@ -66,6 +72,7 @@ module.exports = {
   // How long stock stays reserved for an unpaid checkout. Stripe's minimum is 30 minutes.
   checkoutHoldMinutes: 31,
   latePickupPolicy: 'Late pickup will result in no food or refund.',
-  // Where a customer can send their share of the 1% of profit GrabRush gives to fight hunger.
+  // The share of its commission GrabRush gives to fight hunger, and where a customer can send theirs.
+  donationPercent: 1,
   donationCauses: ['animal', 'human', 'both']
 };

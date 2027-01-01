@@ -28,7 +28,7 @@
   const td = (html, type = '') => `<td class="${type}">${html ?? ''}</td>`;
 
   /* One dialog for every form. Fields: { name, label, type, value, options, hint, required } */
-  function ask({ title, text = '', fields = [], button = 'Save', danger = false, run }) {
+  function ask({ title, text = '', list = [], fields = [], button = 'Save', danger = false, run }) {
     const field = f => {
       const attributes = `name="${f.name}" ${f.required === false ? '' : 'required'} ${f.attributes || ''}`;
       if (f.type === 'check') return `<label class="check"><input type="checkbox" name="${f.name}" ${f.value ? 'checked' : ''}>${esc(f.label)}</label>`;
@@ -37,7 +37,7 @@
           : `<input type="${f.type || 'text'}" value="${esc(f.value)}" ${attributes}>`;
       return `<label>${esc(f.label)}${control}${f.hint ? `<span>${esc(f.hint)}</span>` : ''}</label>`;
     };
-    dialog.innerHTML = `<form><h2 id="dialogTitle">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${fields.map(field).join('')}
+    dialog.innerHTML = `<form><h2 id="dialogTitle">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${list.length ? `<ul>${list.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}${fields.map(field).join('')}
       <p class="problem" role="alert"></p><div class="actions"><button type="button" class="btn" data-close>Cancel</button><button class="btn ${danger ? 'danger' : 'main'}">${esc(button)}</button></div></form>`;
     dialog.setAttribute('aria-labelledby', 'dialogTitle');
     const form = dialog.querySelector('form');
@@ -110,7 +110,7 @@
         ${stat('New customers', i.newCustomers, trend(i.newCustomers, i.newCustomersBefore, days))}
         ${stat('Customers who ordered', i.buyers, i.buyers ? `${i.returningBuyers} ordered more than once` : '')}
       </div>`
-      + (seesMoney ? `<div class="panel"><h2>Hunger donations, 1% of commission</h2><div class="stats">${stat('Animal hunger', money(i.donations.animal))}${stat('Human hunger', money(i.donations.human))}${stat('Customer has not chosen', money(i.donations.notChosen))}</div></div>` : '')
+      + (seesMoney ? `<div class="panel"><h2>Hunger donations, ${i.donations.percent}% of commission</h2><div class="stats">${stat('Animal hunger', money(i.donations.animal))}${stat('Human hunger', money(i.donations.human))}${stat('Customer has not chosen', money(i.donations.notChosen))}</div></div>` : '')
       + (seesMoney && days > 1 ? `<div class="panel"><h2>Sales by day</h2>${GR.dayChart(i.byDay)}</div>` : '')
       + `<div class="two"><div><h2>Top stores</h2>${table(['Store', '#Orders', ...(seesMoney ? ['#Sales'] : []), '#Rating'], i.topStores.map(s => [
         td(`<a href="#contacts/vendor/${s.id}">${esc(s.name)}</a>`), td(s.orders, 'num'), ...(seesMoney ? [td(money(s.sales), 'num')] : []), td(s.rating ? `★ ${s.rating.toFixed(1)}` : '', 'num')]), 'No orders in this period yet')}
@@ -272,19 +272,13 @@
 
   async function payouts(params) {
     const { settlements, commissionPercent, commissionMinimum } = await call(`/settlements${query(params)}`);
-    main.innerHTML = head('Vendor payouts', '<button class="btn" data-commission>Change commission</button><button class="btn" data-run>Run now</button>')
+    main.innerHTML = head('Vendor payouts', '<a class="btn" href="#rules">Change commission</a><button class="btn" data-run>Run now</button>')
       + `<p class="muted" style="margin-bottom:16px">Each day's finished orders are paid out after 2 AM. Standard commission: ${GR.commissionText(commissionPercent, commissionMinimum)}. A vendor's own rate, set on their record, comes first.</p>`
       + filters('payouts', `<label>Status<select name="status">${options([['', 'All'], ...['pending', 'processing', 'paid', 'failed', 'held'].map(s => [s, s[0].toUpperCase() + s.slice(1)])], params.status)}</select></label>`)
       + table(['Day', 'Vendor', '#Sales', '#Refunds', '#Commission', '#Payout', 'Status'], settlements.map(s => [
         td(`<a href="#payouts/${s.id}">${GR.shortDate(s.periodDate)}</a>`), td(esc(s.vendorName)), td(money(s.sales), 'num'), td(money(s.refunds), 'num'), td(money(s.commission), 'num'), td(money(s.payout), 'num'),
         td(pill(s.status) + (s.error ? `<br><span class="muted">${esc(s.error)}</span>` : ''))
       ]), 'No payouts yet.');
-    on('[data-commission]', () => ask({
-      title: 'Standard commission', text: 'GrabRush keeps the percentage or the minimum, whichever is more, from each store\'s part of a customer\'s order. It applies to every payout created from now on. Vendors with their own rate keep it.',
-      fields: [{ name: 'percent', label: 'Commission (%)', type: 'number', value: commissionPercent, attributes: 'min="0" max="100" step="0.01"' },
-        { name: 'minimum', label: 'Minimum per order ($)', type: 'number', value: commissionMinimum, attributes: 'min="0" max="100" step="0.01"' }],
-      run: async v => { const { percent, minimum } = await call('/commission', 'PUT', v); toast(`Commission is now ${GR.commissionText(percent, minimum)}`); render(); }
-    }));
     on('[data-run]', () => ask({
       title: 'Run payouts now?', text: 'This settles finished orders up to yesterday and sends the payouts that are due.', button: 'Run payouts',
       run: async () => { const { created } = await call('/settlements/run', 'POST', {}); toast(`${plural(created, 'new payout')} created`); render(); }
@@ -312,7 +306,7 @@
 
   async function rewards() {
     const { rules, totals, top, promos } = await call('/rewards');
-    main.innerHTML = head('Referrals and codes', '<button class="btn" data-rules>Referral rules</button><button class="btn main" data-promo>New code</button>')
+    main.innerHTML = head('Referrals and codes', '<a class="btn" href="#rules">Referral rules</a><button class="btn main" data-promo>New code</button>')
       + `<div class="panel"><h2>Referrals are ${rules.enabled ? 'on' : 'off'}</h2><p>A customer gets ${rules.percent}% off their next ${rules.orders} orders when a friend they invited picks up a first order, up to ${rules.maxRewards} times. Friends get nothing. Returned credit lasts ${rules.creditDays} days.</p></div>`
       + numbers([['friends joined', totals.joined], ['rewarded', totals.rewarded], ['over the limit', totals.capped], ['referral discounts given', money(totals.discounts)], ['credit customers hold now', money(totals.outstanding)]])
       + `<h2>Limited-time codes</h2>` + table(['Code', '#Credit', '#Claimed', 'Starts', 'Ends', 'Status', ''], promos.map(p => [
@@ -320,12 +314,6 @@
         td(['live', 'scheduled'].includes(p.state) ? `<button class="btn" data-end="${p.id}" data-code="${esc(p.code)}">End</button>` : '')
       ]), 'No codes yet.')
       + `<h2 style="margin-top:22px">Top referrers</h2>` + table(['Customer', '#Friends joined', '#Rewarded'], top.map(t => [td(`<a href="#contacts/customer/${t.id}">${esc(t.name)}</a>`), td(t.joined, 'num'), td(t.rewarded, 'num')]), 'Nobody has invited a friend yet.');
-    on('[data-rules]', () => ask({
-      title: 'Referral rules', fields: [{ name: 'enabled', label: 'Referrals are on', type: 'check', value: rules.enabled },
-        { name: 'percent', label: 'Discount for the customer who invites (%)', type: 'number', value: rules.percent, attributes: 'min="1" max="100" step="0.01"' }, { name: 'orders', label: 'Number of discounted orders', type: 'number', value: rules.orders, attributes: 'min="1" max="20"' },
-        { name: 'maxRewards', label: 'Most rewards per person', type: 'number', value: rules.maxRewards, attributes: 'min="1" max="1000"' }, { name: 'creditDays', label: 'Days until credit expires', type: 'number', value: rules.creditDays, attributes: 'min="1" max="365"' }],
-      run: async v => { await call('/rewards/rules', 'PUT', v); render(); }
-    }));
     on('[data-promo]', () => ask({
       title: 'New limited-time code', text: 'It stops working when it ends or is fully claimed. Unused credit from it ends then too.', button: 'Create',
       fields: [{ name: 'code', label: 'Code', attributes: 'pattern="[A-Za-z0-9\\-]{4,30}" title="4 to 30 letters, numbers and dashes"' }, { name: 'amount', label: 'Credit ($)', type: 'number', attributes: 'min="0.5" max="100" step="0.01"' },
@@ -333,6 +321,40 @@
       run: async v => { await call('/rewards/promos', 'POST', { ...v, startsAt: v.startsAt ? new Date(v.startsAt).toISOString() : null, expiresAt: new Date(v.expiresAt).toISOString() }); render(); }
     }));
     on('[data-end]', el => ask({ title: `End ${el.dataset.code} now?`, text: 'Nobody else can claim it. People who already did keep their credit.', button: 'End code', danger: true, run: async () => { await call(`/rewards/promos/${el.dataset.end}`, 'DELETE'); render(); } }));
+  }
+
+  // "$1.00", "5%", "36 hours", "on"
+  const ruleText = (r, value) => (r.type === 'check' ? (value ? 'on' : 'off') : r.unit === '$' ? money(value) : r.unit === '%' ? `${value}%` : `${value} ${r.unit}`);
+
+  async function rules() {
+    const { groups } = await call('/rules');
+    const all = groups.flatMap(g => g.rules);
+    const row = r => `<div class="rule"><label for="${r.key}">${esc(r.label)}${r.hint ? `<small>${esc(r.hint)}</small>` : ''}</label>
+      <span class="rule-value">${r.type === 'check' ? `<input type="checkbox" id="${r.key}" name="${r.key}" ${r.value ? 'checked' : ''}>`
+        : `${r.unit === '$' ? '<i>$</i>' : ''}<input type="number" id="${r.key}" name="${r.key}" value="${r.value}" min="${r.min}" max="${r.max}" step="${r.whole ? 1 : 0.01}" required>${r.unit === '$' ? '' : `<i>${esc(r.unit)}</i>`}`}
+        ${r.value === r.start ? '' : `<small>Started as ${esc(ruleText(r, r.start))}</small>`}</span></div>`;
+    main.innerHTML = head('Business rules') + '<p class="muted" style="margin-bottom:16px">Changes apply as soon as you save, and the activity log keeps who made them.</p>'
+      + `<form id="rules">${groups.map(g => `<section class="panel"><h2>${esc(g.title)}</h2>${g.note ? `<p class="muted">${esc(g.note)}</p>` : ''}${g.rules.map(row).join('')}</section>`).join('')}
+        <div class="save-bar" hidden><span role="status"></span><button type="button" class="btn" data-undo>Undo</button><button class="btn main">Review changes</button></div></form>`;
+    const form = document.getElementById('rules');
+    const now = r => (r.type === 'check' ? form.elements[r.key].checked : form.elements[r.key].value);
+    const changed = () => all.filter(r => (r.type === 'check' ? now(r) !== r.value : now(r) === '' || Number(now(r)) !== r.value));
+    const update = () => {
+      const count = changed().length;
+      form.querySelector('.save-bar').hidden = !count;
+      form.querySelector('.save-bar span').textContent = count ? `${plural(count, 'change')} not saved` : '';
+    };
+    form.addEventListener('input', update);
+    on('[data-undo]', () => { form.reset(); update(); });
+    form.onsubmit = event => {
+      event.preventDefault();
+      const list = changed();
+      if (!list.length) return;
+      ask({
+        title: 'Save these changes?', list: list.map(r => `${r.label}: ${ruleText(r, r.value)} to ${ruleText(r, now(r))}`), button: 'Save',
+        run: async () => { await call('/rules', 'PUT', { changes: Object.fromEntries(list.map(r => [r.key, now(r)])) }); toast('Rules saved'); render(); }
+      });
+    };
   }
 
   const ROLES = [['support', 'Support: inbox and customer records'], ['admin', 'Admin: everything']];
@@ -369,7 +391,7 @@
 
   const PAGES = {
     overview: ['Dashboard', 'dashboard', overview], contacts: ['Customers and vendors', 'accounts.view', contacts, contact], inbox: ['Inbox', 'inbox', inbox, thread], ledger: ['Ledger', 'ledger', ledger],
-    payouts: ['Payouts', 'settlements', payouts, payout], rewards: ['Referrals and codes', 'rewards', rewards], team: ['Team', 'staff', staff], activity: ['Activity log', 'audit', activity]
+    payouts: ['Payouts', 'settlements', payouts, payout], rewards: ['Referrals and codes', 'rewards', rewards], rules: ['Business rules', 'rules', rules], team: ['Team', 'staff', staff], activity: ['Activity log', 'audit', activity]
   };
 
   async function render() {

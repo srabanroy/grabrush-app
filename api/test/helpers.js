@@ -16,6 +16,7 @@ const bcrypt = require('bcryptjs');
 const { pool, closeConnection } = require('../database');
 const { initDatabase } = require('../src/bootstrap');
 const { app } = require('../app');
+const { loadRules } = require('../src/settings');
 const { createWeb } = require('../../web/server');
 
 const HOUR = 60 * 60 * 1000;
@@ -56,6 +57,7 @@ async function resetData() {
     'contact_notes', 'contact_tags', 'sessions', 'app_settings', 'staff', 'notifications', 'orders', 'checkouts', 'mystery_box_items', 'mystery_boxes', 'offers', 'products', 'vendors', 'users']) {
     await pool.query(`DELETE FROM ${table}`);
   }
+  await loadRules();
 }
 
 const passwordHash = bcrypt.hashSync(PASSWORD, 4);

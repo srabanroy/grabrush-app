@@ -5,6 +5,7 @@
   const picks = new Map(); // Chosen product id to its random discount.
   const expiries = new Map(); // Chosen grocery id to the expiry date the vendor confirmed.
   let products = [];
+  let rules = null; // Set with the products, so nothing can be chosen before it is known.
   let offers = [];
   let editing = null;
 
@@ -17,13 +18,13 @@
   const isGrocery = p => p.category === 'grocery';
   const types = () => [...new Set(products.filter(p => isGrocery(p) && p.product_type).map(p => p.product_type))].sort();
   const sameType = p => isGrocery(p) && (p.product_type || '').toLowerCase() === value('product_type').toLowerCase();
-  // Matches the server: an item is good until the end of its expiry day and stops selling 36 hours before.
-  const tooClose = date => !date || new Date(`${date}T23:59`) - Date.now() < 36 * 3600000;
+  // Matches the server: an item is good until the end of its expiry day and stops selling a set time before.
+  const tooClose = date => !date || new Date(`${date}T23:59`) - Date.now() < rules.minGroceryExpiryHours * 3600000;
   const chosen = () => products.filter(p => (byType() ? sameType(p) && !tooClose(dateOf(p)) : picks.has(p.id)));
   const dateOf = p => (byType() ? (p.expiry_date || '').slice(0, 10) : expiries.get(p.id) ?? (p.expiry_date || '').slice(0, 10));
   const needsExpiry = p => !editing && !byType() && isGrocery(p);
   const range = () => [Math.ceil(Number(value('random_min'))), Math.floor(Number(value('random_max')))];
-  const validRange = () => { const [min, max] = range(); return min >= 1 && max <= 95 && min <= max; };
+  const validRange = () => { const [min, max] = range(); return min >= 1 && (!rules || max <= rules.maxDiscountPercent) && min <= max; };
 
   function roll() {
     const [min, max] = range();
@@ -56,11 +57,11 @@
     const withExpiry = list.some(needsExpiry);
     const rows = list.map(p => {
       const percent = percentFor(p.id);
-      const service = p.dine_in_enabled ? 1 + Number(p.service_charge_percent) / 100 : 1;
-      const ok = percent >= 1 && percent <= 95;
+      const service = p.dine_in_enabled ? 1 + Math.max(Number(p.service_charge_percent), rules.minServicePercent) / 100 : 1;
+      const ok = percent >= 1 && percent <= rules.maxDiscountPercent;
       const date = dateOf(p);
       const badge = !isGrocery(p) || !date ? '' : tooClose(date) ? ' <span class="offer-state expired">Too close to expiry</span>'
-        : GR.daysLeft(date) <= 7 ? ' <span class="offer-state expiring">Close to expiry</span>' : '';
+        : GR.daysLeft(date) <= rules.closeToExpiryDays ? ' <span class="offer-state expiring">Close to expiry</span>' : '';
       const expiry = needsExpiry(p) ? `<td><input type="date" data-expiry="${p.id}" value="${esc(date)}" required aria-label="Expiry date of ${esc(p.name)}"></td>` : withExpiry ? '<td></td>' : '';
       return `<tr><td>${esc(p.brand ? `${p.brand} ${p.name}` : p.name)}${badge}</td>${expiry}<td>${money(p.price * service)}</td><td>${ok ? `${percent}%` : '–'}</td>
         <td><strong>${ok ? money(p.price * (1 - percent / 100) * service) : '–'}</strong></td></tr>`;
@@ -148,8 +149,8 @@
     const list = chosen();
     if (!list.length) { error.textContent = byType() ? 'No items of this type can be sold right now.' : 'Choose at least one item.'; return; }
     const stale = list.find(p => needsExpiry(p) && tooClose(dateOf(p)));
-    if (stale) { error.textContent = dateOf(stale) ? `${stale.name} expires in less than 36 hours, so it can't be sold.` : `Enter the expiry date of ${stale.name}.`; return; }
-    if (isRandom() && !validRange()) { error.textContent = 'Set a range between 1 and 95 percent, lowest first.'; return; }
+    if (stale) { error.textContent = dateOf(stale) ? `${stale.name} expires in less than ${rules.minGroceryExpiryHours} hours, so it can't be sold.` : `Enter the expiry date of ${stale.name}.`; return; }
+    if (isRandom() && !validRange()) { error.textContent = `Set a range between 1 and ${rules.maxDiscountPercent} percent, lowest first.`; return; }
     const later = editing ? editing.state === 'scheduled' : value('publish') === 'later';
     const body = {
       offer_date: editing && !later ? editing.date : later ? value('offer_date') : localDate(new Date()),
@@ -197,8 +198,10 @@
 
   reset();
   draw();
-  request('/vendor/products').then(({ data }) => {
+  Promise.all([request('/vendor/products'), GR.rules()]).then(([{ data }, current]) => {
+    rules = current;
     products = data;
+    ['percent', 'random_min', 'random_max'].forEach(name => { form.elements[name].max = rules.maxDiscountPercent; });
     $('typeSelect').innerHTML = types().map(t => `<option>${esc(t)}</option>`).join('');
     drawItems(); draw();
   })

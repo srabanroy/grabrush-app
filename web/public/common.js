@@ -35,8 +35,9 @@ const GR = (() => {
     return d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
   }
 
-  function pickupWindow(start, end) {
-    if (!end) return 'Within 24 hours of ordering';
+  // `hours` is how long the customer has after ordering when the item has no window.
+  function pickupWindow(start, end, hours) {
+    if (!end) return hours ? `Within ${hours} hour${hours === 1 ? '' : 's'} of ordering` : 'Soon after ordering';
     if (!start) return `Before ${time(end)} ${['Today', 'Tomorrow'].includes(day(end)) ? day(end).toLowerCase() : `on ${day(end)}`}`;
     const sameDay = new Date(start).toDateString() === new Date(end).toDateString();
     return sameDay ? `${day(start)}, ${time(start)} – ${time(end)}` : `${day(start)} ${time(start)} – ${day(end)} ${time(end)}`;
@@ -116,6 +117,10 @@ const GR = (() => {
     const top = Math.max(...items.map(i => i.value), 0);
     return `<div class="bar-list">${items.map(i => `<div><span><b>${esc(i.name)}</b><b>${esc(i.text)}</b></span><i style="width:${top > 0 ? Math.max(2, i.value / top * 100) : 0}%"></i></div>`).join('')}</div>`;
   }
+
+  // The business rules vendor forms check, as set in the back office. Asked for once per page.
+  let rulesRequest;
+  const rules = () => (rulesRequest ||= request('/api/rules').then(reply => reply.rules));
 
   function toast(message, isError = false) {
     let el = document.getElementById('grToast');
@@ -211,7 +216,7 @@ const GR = (() => {
   // "Dine in: Today, 5:00 PM – 9:00 PM" or "Pickup: ..."
   const windowHtml = item => (item.dineIn
     ? `<span>Dine in: ${item.pickupEnd ? pickupWindow(item.pickupStart, item.pickupEnd) : 'set your hours'}</span>`
-    : `<span>Pickup: ${pickupWindow(item.pickupStart, item.pickupEnd)}</span>`);
+    : `<span>Pickup: ${pickupWindow(item.pickupStart, item.pickupEnd, item.pickupHours)}</span>`);
 
   const metaHtml = item => [
     item.distance !== null && item.distance !== undefined ? `${item.distance.toFixed(1)} mi` : '',
@@ -241,7 +246,7 @@ const GR = (() => {
   function productCard(item) {
     return `<article class="mystery-box-card ${item.dineIn ? 'kind-dine' : item.category === 'grocery' ? 'kind-grocery' : ''}">
       ${picture(item, 'restaurant-image')}
-      ${item.freshUntil && daysLeft(item.freshUntil) <= 7 ? '<span class="expiry-tag">Close to expiry</span>' : ''}
+      ${item.closeToExpiry ? '<span class="expiry-tag">Close to expiry</span>' : ''}
       ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)} ${starsHtml(item.vendorRating)}</a>
       <div class="mystery-box-card-content">
@@ -335,6 +340,6 @@ const GR = (() => {
     });
   }
 
-  return { ratingText, starsHtml, dayChart, barList, orderCount, commissionText, windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
+  return { rules, ratingText, starsHtml, dayChart, barList, orderCount, commissionText, windowHtml, esc, money, image, time, day, pickupWindow, shortDate, daysLeft, timeZone, clock, duration, request, toast, savedLocation, detectLocation, showLocation,
     miles, radius, setRadius, nearby, sortItems, matches, priceHtml, metaHtml, dish, picture, boxCard, productCard, buyButtons, showCartCount, wireBuying };
 })();

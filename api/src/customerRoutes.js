@@ -46,7 +46,7 @@ router.get('/api/public/deals', async (req, res) => {
     const [boxes, products] = await Promise.all([listings.listBoxes(), listings.listProducts()]);
     const deals = [...boxes.slice(0, 5), ...products.filter(p => p.savePercent > 0)].slice(0, 8).map(d => ({
       type: d.type, name: d.name, vendorName: d.vendorName, image: d.image, category: d.category, brand: d.brand, groceryType: d.groceryType,
-      price: d.price, originalPrice: d.originalPrice, savePercent: d.savePercent, dineIn: !!d.dineIn, pickupStart: d.pickupStart, pickupEnd: d.pickupEnd
+      price: d.price, originalPrice: d.originalPrice, savePercent: d.savePercent, dineIn: !!d.dineIn, pickupStart: d.pickupStart, pickupEnd: d.pickupEnd, pickupHours: d.pickupHours
     }));
     res.set('Cache-Control', 'public, max-age=60').json({ success: true, deals });
   } catch (error) {

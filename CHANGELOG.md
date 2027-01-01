@@ -2,6 +2,39 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## January 1, 2027 (branch `user-stories/admin`): business rules in the back office
+
+Built on `main` at `7c7b350`.
+
+### Check before merging or deploying
+
+- **Nothing changes until an admin saves a rule.** Every rule starts at the value it has today. Commission and referral rules
+  already saved are kept.
+- **New column `orders.cancel_hours`**, added on start-up. Orders already placed get 3, the limit they were bought with.
+- **Start-up no longer rewrites dine-in service charges.** Items below the minimum are still sold at the minimum, but the
+  store's own number stays, so lowering the minimum later works.
+- **Removed:** `PUT /admin/api/commission` and `PUT /admin/api/rewards/rules`. `PUT /admin/api/rules` replaces both.
+- **The phone app** should read `GET /api/rules` and the new `pickupHours`, `closeToExpiry` and `cancelHours` fields
+  instead of fixed numbers such as 24 hours.
+
+### Added
+
+**Business rules page** (`/admin#rules`, admins only): commission, platform fee, referrals, cancelling, pickup, groceries, dine-in,
+highest discount, ratings, stock warnings and the hunger donation share. Changes are confirmed first, apply at once, and are kept in the activity
+log with the old and new value. Combinations that don't work are refused, such as selling groceries that expire before pickup ends.
+Files: `api/src/settings.js`, `api/src/adminRoutes.js`, `web/public/admin.js`, `web/public/admin.css`.
+
+**`GET /api/rules`**: the rules the customer and vendor pages mention. Files: `api/src/generalRoutes.js`.
+
+### Changed
+
+**Customer and vendor pages** show the current rules in place of fixed numbers. Commission and referral rules moved here from
+Payouts and Referrals and codes, which now link to the page.
+
+### Still fixed in the code
+
+The late pickup sentence, the 2 AM payout run, and the delivery fee (`DELIVERY_FEE`, 0 because orders are pickup only).
+
 ## December 31, 2026 (branch `claude/amazing-fermat-xdzmks`): offers by product type, and a 36-hour expiry cutoff
 
 Built on `main` at `7b60ad5`.

@@ -11,7 +11,7 @@ const { commissionRule } = require('./commission');
 const { newToken } = require('./tokens');
 const { deleteAccount } = require('./accounts');
 const { notify } = require('./notifications');
-const { getSetting, saveSetting } = require('./settings');
+const { getSetting, listRules, changeRules } = require('./settings');
 const { REFERRAL } = require('./referrals');
 const { sendStaffInvite, sendAccountInvite } = require('./email');
 const { DEFAULT_TIME_ZONE, today, addDays, zonedTime, isCalendarDate, dateOnly } = require('./dates');
@@ -404,20 +404,17 @@ router.get('/api/ledger.csv', csv('ledger', 'ledger', async req => {
   };
 }));
 
+/* ---------- Business rules ---------- */
+
+router.get('/api/rules', api('rules', async () => ({ groups: await listRules() })));
+router.put('/api/rules', api('rules', async (req, staff) => ({ groups: await changeRules(staff, req.body.changes) })));
+
 /* ---------- Payouts ---------- */
 
 router.get('/api/settlements', api('settlements', async req => ({
   settlements: await settlements.listSettlements({ status: req.query.status ? oneOf(req.query.status, ['pending', 'processing', 'paid', 'failed', 'held'], 'status') : undefined }),
   commissionPercent: (await getSetting('commission')).percent, commissionMinimum: (await getSetting('commission')).minimum
 })));
-router.put('/api/commission', api('settlements', async (req, staff) => {
-  const percent = Math.round(number(req.body.percent, 'Commission', 0, 100) * 100) / 100;
-  const before = await getSetting('commission');
-  const minimum = req.body.minimum === undefined ? before.minimum : Math.round(number(req.body.minimum, 'Minimum per order', 0, 100) * 100) / 100;
-  await saveSetting('commission', { percent, minimum });
-  await audit(staff, 'commission.change', null, null, { from: before.percent, to: percent, minimumFrom: before.minimum, minimumTo: minimum });
-  return { percent, minimum };
-}));
 router.get('/api/settlements/:id', api('settlements', async req => ({ settlement: await settlements.getSettlement(idFrom(req)) })));
 router.post('/api/settlements/run', api('settlements', async (req, staff) => {
   const created = await settlements.createSettlements(addDays(today(), -1));
@@ -468,17 +465,6 @@ router.get('/api/rewards', api('rewards', async () => {
       state: p.ended_at ? 'ended' : p.expires_at <= now ? 'expired' : p.claims >= p.max_claims ? 'fully claimed' : p.starts_at > now ? 'scheduled' : 'live'
     }))
   };
-}));
-
-router.put('/api/rewards/rules', api('rewards', async (req, staff) => {
-  if (typeof req.body.enabled !== 'boolean') throw new AdminError(400, 'Choose on or off');
-  const rules = {
-    enabled: req.body.enabled, percent: number(req.body.percent, 'Discount', 1, 100), orders: Math.round(number(req.body.orders, 'Discounted orders', 1, 20)),
-    maxRewards: Math.round(number(req.body.maxRewards, 'Most rewards per person', 1, 1000)), creditDays: Math.round(number(req.body.creditDays, 'Days until credit expires', 1, 365))
-  };
-  await saveSetting('referrals', rules);
-  await audit(staff, 'referrals.rules', null, null, rules);
-  return { rules };
 }));
 
 router.post('/api/rewards/promos', api('rewards', async (req, staff) => {

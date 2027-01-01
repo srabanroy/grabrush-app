@@ -24,7 +24,7 @@ async function customerDashboard(userId, now = new Date()) {
   return {
     saved: Number(totals.saved), deals: Number(totals.deals), orderCount: totals.orders, spentThisWeek: Number(totals.week),
     next, moreWaiting: Math.max(0, waiting.length - 1), recent: all.filter(o => o !== next).slice(0, 3),
-    credit: balance, donationCause: user.donation_cause,
+    credit: balance, donationCause: user.donation_cause, donationPercent: config.donationPercent,
     invite: enabled ? { link, joined, discountedOrdersLeft, percent: rules.percent, orders: rules.orders, maxRewards: rules.maxRewards } : null
   };
 }
@@ -88,16 +88,16 @@ const BOUGHT = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AN
 
 // Everything for the last 1, 7 or 30 days, next to the same stretch of time just before it.
 // Money is left out for staff who can't see the ledger.
-// GrabRush gives 1% of its commission to fight hunger, to the cause each customer chose. "both" splits it in half.
+// GrabRush gives a share of its commission (donationPercent) to fight hunger, to the cause each customer chose. "both" splits it in half.
 async function donationTally(rows, ruleFor) {
   const ids = [...new Set(rows.map(row => row.user_id).filter(Boolean))];
   const [users] = ids.length ? await pool.query('SELECT id, donation_cause FROM users WHERE id IN (?)', [ids]) : [[]];
   const causeOf = new Map(users.map(u => [u.id, u.donation_cause]));
   // A checkout belongs to one customer, so grouping by customer keeps each order whole for the commission minimum.
-  const onePercent = cause => totalCommission(rows.filter(row => (causeOf.get(row.user_id) || null) === cause), ruleFor) / 100;
-  const both = onePercent('both') / 2;
+  const share = cause => totalCommission(rows.filter(row => (causeOf.get(row.user_id) || null) === cause), ruleFor) * config.donationPercent / 100;
+  const both = share('both') / 2;
   const dollars = value => Math.round(value) / 100;
-  return { animal: dollars(onePercent('animal') + both), human: dollars(onePercent('human') + both), notChosen: dollars(onePercent(null)) };
+  return { percent: config.donationPercent, animal: dollars(share('animal') + both), human: dollars(share('human') + both), notChosen: dollars(share(null)) };
 }
 
 async function adminInsights(days, { withMoney }, now = new Date()) {

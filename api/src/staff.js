@@ -6,7 +6,7 @@ const { hashToken, newToken } = require('./tokens');
 
 const PERMISSIONS = {
   support: ['dashboard', 'accounts.view', 'crm', 'inbox'],
-  admin: ['dashboard', 'accounts.view', 'accounts.manage', 'staff', 'crm', 'inbox', 'ledger', 'settlements', 'rewards', 'audit']
+  admin: ['dashboard', 'accounts.view', 'accounts.manage', 'staff', 'crm', 'inbox', 'ledger', 'settlements', 'rewards', 'rules', 'audit']
 };
 const can = (staff, permission) => (PERMISSIONS[staff.role] || []).includes(permission);
 

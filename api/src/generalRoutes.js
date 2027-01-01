@@ -1,4 +1,6 @@
 const express = require('express');
+const { sharedRules } = require('./settings');
+
 const router = express.Router();
 const { executeQuery } = require('../database');
 const { photoUpload, removePhoto } = require('./uploads');
@@ -20,6 +22,9 @@ router.get('/api/session', async (req, res, next) => {
     });
   } catch (error) { next(error); }
 });
+
+// The business rules the sign-up, customer and vendor pages mention or check.
+router.get('/api/rules', (req, res) => res.json({ success: true, rules: sharedRules() }));
 
 // Get user info (first name)
 router.get('/api/user-info', (req, res) => {

@@ -1,7 +1,7 @@
 // What customers can buy: vendors' real mystery boxes and products, priced on the server.
 const { pool } = require('../database');
 const config = require('./config');
-const { dateOnly, today, zonedTime } = require('./dates');
+const { dateOnly, today, zonedTime, daysUntil } = require('./dates');
 
 const toCents = value => Math.round(Number(value) * 100);
 
@@ -22,7 +22,7 @@ const isDineIn = product => !!product.dine_in_enabled && !!product.dine_in_start
 
 // When the item is picked up or eaten in. Dine-in uses today's hours unless an offer sets a narrower slot.
 function itemWindow(row) {
-  // Groceries are always picked up within 24 hours of ordering.
+  // Groceries are picked up within a set time of ordering (defaultPickupHours).
   if (isGrocery(row)) return { start: null, end: null };
   if (row.offer_id) return { start: row.offer_start, end: row.offer_end };
   if (isDineIn(row)) {
@@ -39,7 +39,7 @@ const stillOpen = row => {
 
 const isGrocery = product => product.category === 'grocery';
 
-// Groceries are good until the end of their expiry day in the store's time zone, and stop selling 36 hours before that.
+// Groceries are good until the end of their expiry day in the store's time zone, and stop selling minGroceryExpiryHours before that.
 function freshEnough(product, timeZone = product.time_zone, now = new Date()) {
   return !isGrocery(product) ||
     (!!product.expiry_date && zonedTime(dateOnly(product.expiry_date), '23:59', timeZone) - now >= config.minGroceryExpiryHours * 3600000);
@@ -97,6 +97,9 @@ function toProduct(row) {
     size: row.size,
     groceryType: row.grocery_type,
     freshUntil: isGrocery(row) ? dateOnly(row.expiry_date) : null,
+    closeToExpiry: isGrocery(row) && !!row.expiry_date && daysUntil(row.expiry_date, row.time_zone) <= config.closeToExpiryDays,
+    // How long the customer has after ordering when there is no pickup window.
+    pickupHours: window.end ? null : config.defaultPickupHours,
     isPremium: !!row.is_premium,
     today: !!row.enable_today || !!row.offer_id,
     price: priceCents / 100,
@@ -126,9 +129,10 @@ const PRODUCT_SELECT = `SELECT p.*, ${VENDOR_COLUMNS}, f.id AS offer_id, f.disco
   f.starts_at AS offer_start, f.ends_at AS offer_end ${PRODUCT_FROM}`;
 const BOX_LIVE = `v.is_verified = TRUE AND v.approved_at IS NOT NULL AND v.suspended_at IS NULL AND v.accepts_mystery_boxes = TRUE AND mb.is_active = TRUE
   AND mb.quantity > 0 AND mb.pickup_end_time > ?`;
+// The expiry check here only drops old items early. freshEnough applies the real rule, in the store's time zone.
 const PRODUCT_LIVE = `v.is_verified = TRUE AND v.approved_at IS NOT NULL AND v.suspended_at IS NULL AND p.quantity > 0 AND (p.pickup_end_time IS NULL OR p.pickup_end_time > ? OR p.category = 'grocery'
   OR p.dine_in_enabled = TRUE OR f.id IS NOT NULL)
-  AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date > CURDATE())`;
+  AND (p.category IS NULL OR p.category <> 'grocery' OR p.expiry_date >= CURDATE() - INTERVAL 1 DAY)`;
 
 // Average stars by store, from every star given. Stores with too few rated orders are left out.
 async function storeRatings(vendorId, minimum = config.minRatingsShown) {

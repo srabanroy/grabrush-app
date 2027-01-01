@@ -194,12 +194,12 @@ test('every dine-in item carries at least a 10% service charge, shown separately
   assert.equal((await asVendor('PUT', `/vendor/products/${pickup.id}`, hours)).status, 400);
   assert.equal((await asVendor('PUT', `/vendor/products/${pickup.id}`, { ...hours, service_charge_percent: 10 })).status, 200);
 
-  // An item saved before the rule is charged the minimum, and raised when the API starts.
+  // An item saved with less is charged the minimum, and its store can still edit it.
   await h.pool.query('UPDATE products SET service_charge_percent = 0 WHERE id = ?', [id]);
   assert.equal((await listed(id)).price, 44);
   const { data } = await asCustomer('POST', '/api/cart/add', { type: 'product', id, quantity: 2 });
   assert.equal(data.totals.subtotal, 88);
   assert.equal(data.totals.serviceCharge, 8);
-  await require('../src/bootstrap').initDatabase();
-  assert.equal(Number((await h.one('SELECT service_charge_percent AS p FROM products WHERE id = ?', [id])).p), 10);
+  assert.equal((await asVendor('PUT', `/vendor/products/${id}`, { price: 75 })).status, 200);
+  assert.equal((await listed(id)).price, 66);
 });

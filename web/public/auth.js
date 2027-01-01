@@ -27,6 +27,10 @@
     window.history.replaceState({}, document.title, window.location.pathname + (params.size ? `?${params}` : ''));
   }
 
+  // Without an answer the text keeps saying "part of our profit".
+  const share = document.getElementById('donationShare');
+  if (share) fetch('/api/rules').then(reply => reply.json()).then(({ rules }) => { share.textContent = `${rules.donationPercent}%`; }).catch(() => {});
+
   document.querySelectorAll('.check-row input').forEach(box => {
     const password = box.closest('.form-group').querySelector('input[name="password"]');
     box.addEventListener('change', () => { password.type = box.checked ? 'text' : 'password'; });

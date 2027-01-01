@@ -19,7 +19,7 @@
     const cancel = !open || missed ? ''
       : order.canCancel
         ? `<button type="button" class="order-cancel" data-cancel="${order.id}">Cancel order</button><span class="order-note">Free until ${GR.time(order.cancelBy)}, ${GR.day(order.cancelBy)}</span>`
-        : `<span class="order-note">Can't be cancelled within 3 hours of ${order.dineIn ? 'dine-in' : 'pickup'}</span>`;
+        : `<span class="order-note">Can't be cancelled within ${order.cancelHours} hour${order.cancelHours === 1 ? '' : 's'} of ${order.dineIn ? 'dine-in' : 'pickup'}</span>`;
     return `<article class="my-order">
       <div class="my-order-top"><strong>Order #${order.id}</strong><span class="order-pill ${missed ? 'cancelled' : order.status}">${missed ? (order.dineIn ? 'Dine-in ended' : 'Pickup missed') : order.dineIn && order.status === 'ready' ? 'Table ready' : order.dineIn && order.status === 'completed' ? 'Served' : labels[order.status]}</span></div>
       <p class="my-order-name">${order.quantity} × ${esc(order.name)}</p>

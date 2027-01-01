@@ -1,7 +1,6 @@
 const { executeQuery } = require('../database');
 const logger = require('./logger');
 const { ensureAdminSchema } = require('./adminSchema');
-const { minServicePercent } = require('./config');
 
 async function initDatabase() {
   logger.info('Initializing database schema...');
@@ -201,8 +200,6 @@ async function initDatabase() {
   await ensureColumn('products','dine_in_start','dine_in_start TIME NULL');
   await ensureColumn('products','dine_in_end','dine_in_end TIME NULL');
   await ensureColumn('products','service_charge_percent','service_charge_percent DECIMAL(5,2) NOT NULL DEFAULT 0');
-  // Items saved before the minimum existed are raised to it.
-  await executeQuery('UPDATE products SET service_charge_percent = ? WHERE dine_in_enabled = TRUE AND service_charge_percent < ?', [minServicePercent, minServicePercent]);
   await ensureColumn('vendors','dine_in_refund_percent','dine_in_refund_percent INT NOT NULL DEFAULT 10');
 
   // Deal alerts are off until the customer turns them on
@@ -273,6 +270,8 @@ async function initDatabase() {
   await ensureColumn('orders','offer_id','offer_id INT NULL, ADD INDEX (offer_id)');
   await ensureColumn('orders','dine_in','dine_in BOOLEAN NOT NULL DEFAULT FALSE');
   await ensureColumn('orders','service_charge','service_charge DECIMAL(10,2) NOT NULL DEFAULT 0');
+  // The cancellation limit the customer bought with. Orders from before this was saved had 3 hours.
+  await ensureColumn('orders','cancel_hours','cancel_hours SMALLINT NOT NULL DEFAULT 3');
   await ensureColumn('orders','reminded_at','reminded_at DATETIME NULL');
   await ensureColumn('orders','last_call_at','last_call_at DATETIME NULL');
   // What the items would have cost without the deal. Empty on orders from before this was saved.

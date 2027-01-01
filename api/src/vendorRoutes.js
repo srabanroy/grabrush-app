@@ -38,6 +38,14 @@ function pickupWindowError(start, end) {
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+// A percentage between `low` and `high`. Either can be the name of a business rule, which is read on each request.
+const percentBetween = (low, high, name) => value => {
+  const [min, max] = [low, high].map(limit => (typeof limit === 'string' ? config[limit] : limit));
+  const n = ['number', 'string'].includes(typeof value) && String(value).trim() !== '' ? Number(value) : NaN;
+  if (!(n >= min && n <= max)) throw new Error(`${name} must be between ${min} and ${max} percent`);
+  return true;
+};
+
 const extraRules = [
   body('brand').optional({ nullable: true }).isString().trim().isLength({ max: 100 }).withMessage('Brand is too long'),
   body('size').optional({ nullable: true }).isString().trim().isLength({ max: 60 }).withMessage('Size is too long'),
@@ -47,7 +55,7 @@ const extraRules = [
   body('dine_in_enabled').optional().isBoolean(),
   body('dine_in_start').optional({ checkFalsy: true }).matches(CLOCK).withMessage('Dine-in start time is not valid'),
   body('dine_in_end').optional({ checkFalsy: true }).matches(CLOCK).withMessage('Dine-in end time is not valid'),
-  body('service_charge_percent').optional({ checkFalsy: true }).isFloat({ min: 0, max: 50 }).withMessage('Service charge must be between 0 and 50 percent')
+  body('service_charge_percent').optional({ checkFalsy: true }).custom(percentBetween(0, 'maxServicePercent', 'Service charge'))
 ];
 
 // Says what is wrong with the dine-in settings, or null. The product may mix saved and new values.
@@ -119,7 +127,7 @@ router.post('/products',
     body('name').trim().notEmpty().withMessage('Name is required').bail().isLength({ min: 2 }).withMessage('Name must be at least 2 characters'),
     body('price').notEmpty().withMessage('Price is required').bail().isFloat({ gt: 0 }).withMessage('Price must be a positive number'),
     body('quantity').optional({ checkFalsy: true }).isInt({ min: 0 }).withMessage('Quantity must be a non-negative integer'),
-    body('discount').optional({ checkFalsy: true }).isFloat({ min: 0, max: 95 }).withMessage('Discount must be between 0 and 95 percent'),
+    body('discount').optional({ checkFalsy: true }).custom(percentBetween(0, 'maxDiscountPercent', 'Discount')),
     body('is_premium').optional().isBoolean(),
     body('enable_today').optional().isBoolean(),
     body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
@@ -178,7 +186,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
   body('name').optional().isString().trim().isLength({ min: 2 }),
   body('price').optional().isFloat({ gt: 0 }),
   body('quantity').optional().isInt({ min: 0 }),
-  body('discount').optional({ checkFalsy: true, nullable: true }).isFloat({ min: 0, max: 95 }).withMessage('Discount must be between 0 and 95 percent'),
+  body('discount').optional({ checkFalsy: true, nullable: true }).custom(percentBetween(0, 'maxDiscountPercent', 'Discount')),
   body('is_premium').optional().isBoolean(),
   body('enable_today').optional().isBoolean(),
   body('pickup_start_time').optional({ checkFalsy: true }).isISO8601(),
@@ -202,6 +210,8 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       return res.status(404).json({ success:false, error:'Product not found' });
     }
     const existingProduct = verify.data[0];
+    // Customers already pay the lowest charge on these (see listings.js), so an item saved with less can still be edited.
+    if (existingProduct.dine_in_enabled) existingProduct.service_charge_percent = Math.max(Number(existingProduct.service_charge_percent), config.minServicePercent);
     // Checked only on a change, so items listed before stores picked a type can still be edited.
     let windowError = (req.body.category !== undefined && req.body.category !== existingProduct.category && kindError({ ...existingProduct, ...req.body }, await storeType(vendorId)))
       || pickupWindowError(req.body.pickup_start_time, req.body.pickup_end_time);
@@ -500,7 +510,7 @@ const offerRules = [
   body('offer_date').custom(isCalendarDate).withMessage('Choose a date'),
   body('slot_start').matches(CLOCK).withMessage('Choose a start time'),
   body('slot_end').matches(CLOCK).withMessage('Choose an end time'),
-  body('discount_percent').isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent')
+  body('discount_percent').custom(percentBetween(1, 'maxDiscountPercent', 'Discount'))
 ];
 
 function offerApi(handler, status = 200) {
@@ -523,14 +533,14 @@ router.post('/offers', requireVendor, [
   // Either chosen items, or every grocery of one product type at one discount.
   body('items').if(body('product_type').not().exists({ values: 'falsy' })).isArray({ min: 1, max: 50 }).withMessage('Choose at least one item'),
   body('product_type').optional({ values: 'falsy' }).isString().trim().isLength({ max: 60 }).withMessage('Choose a product type'),
-  body('discount_percent').if(body('product_type').exists({ values: 'falsy' })).isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent'),
+  body('discount_percent').if(body('product_type').exists({ values: 'falsy' })).custom(percentBetween(1, 'maxDiscountPercent', 'Discount')),
   body('items.*.expiry_date').optional({ values: 'falsy' }).custom(isCalendarDate).withMessage('Expiry date is not valid'),
   body('items.*.product_id').isInt({ min: 1 }).withMessage('Choose items from your catalog'),
-  body('items.*.discount_percent').isFloat({ min: 1, max: 95 }).withMessage('Discount must be between 1 and 95 percent'),
+  body('items.*.discount_percent').custom(percentBetween(1, 'maxDiscountPercent', 'Discount')),
   body('publish').isIn(['now', 'later']).withMessage('Choose when to publish'),
   body('repeats').optional().isIn(['none', 'daily', 'weekly', 'monthly']).withMessage('Unknown repeat setting'),
-  body('random_min').optional({ nullable: true }).isInt({ min: 1, max: 95 }).withMessage('The random range must be between 1 and 95 percent'),
-  body('random_max').optional({ nullable: true }).isInt({ min: 1, max: 95 }).withMessage('The random range must be between 1 and 95 percent'),
+  body('random_min').optional({ nullable: true }).isInt().withMessage('The random range needs whole numbers').bail().custom(percentBetween(1, 'maxDiscountPercent', 'The random range')),
+  body('random_max').optional({ nullable: true }).isInt().withMessage('The random range needs whole numbers').bail().custom(percentBetween(1, 'maxDiscountPercent', 'The random range')),
   ...offerRules.slice(0, 3)
 ], offerApi(async req => {
   const timeZone = await storeTimeZone(req.session.userId, req.body.time_zone);
@@ -581,7 +591,7 @@ router.put('/account', requireVendor, [
   body('location').trim().notEmpty().withMessage('Address is required').isLength({ max: 200 }),
   body('business_contact').trim().notEmpty().withMessage('Phone is required').isLength({ max: 20 }).withMessage('Phone is too long'),
   body('closing_time').optional({ checkFalsy: true }).matches(/^([01]\d|2[0-3]):[0-5]\d$/).withMessage('Closing time is not valid'),
-  body('dine_in_refund_percent').optional().isInt({ min: config.minDineInRefundPercent, max: 100 }).withMessage(`Dine-in refund must be between ${config.minDineInRefundPercent} and 100 percent`),
+  body('dine_in_refund_percent').optional().isInt().withMessage('Dine-in refund must be a whole number').bail().custom(percentBetween('minDineInRefundPercent', 100, 'Dine-in refund')),
   body('logo_url').optional({ checkFalsy: true }).custom(value => isImageUrl(value) || PHOTO_URL.test(value)).withMessage('Logo URL must start with http:// or https://'),
   body('lat').optional({ checkFalsy: true }).isFloat({ min: -90, max: 90 }).withMessage('Latitude is not valid'),
   body('lng').optional({ checkFalsy: true }).isFloat({ min: -180, max: 180 }).withMessage('Longitude is not valid')

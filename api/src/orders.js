@@ -11,6 +11,7 @@ const credits = require('./credits');
 const { rewardReferrals, REFERRAL } = require('./referrals');
 const { runSettlements } = require('./settlements');
 const { validTimeZone } = require('./dates');
+const { loadRules } = require('./settings');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -152,6 +153,8 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
 
   const provider = getProvider();
   const now = new Date();
+  // Read once, so an admin changing the fee right now can't make the order and the payment differ.
+  const { deliveryFeeCents, platformFeeCents } = config;
   const created = await inTransaction(async db => {
     const [users] = await db.execute('SELECT email, cart FROM users WHERE id = ? FOR UPDATE', [userId]);
     const [open] = await db.execute("SELECT id FROM checkouts WHERE user_id = ? AND status = 'pending' LIMIT 1", [userId]);
@@ -170,7 +173,7 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
     }
 
     const subtotal = lines.reduce((sum, l) => sum + l.unitCents * l.quantity, 0);
-    const gross = subtotal + config.deliveryFeeCents + config.platformFeeCents;
+    const gross = subtotal + deliveryFeeCents + platformFeeCents;
     const promo = await findPromo(db, userId, promoCode, true);
     const discount = promoDiscount(promo, subtotal, gross);
     const credit = credits.usable(await credits.balance(db, userId, now), subtotal - discount, gross - discount);
@@ -185,7 +188,7 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
     const [checkout] = await db.execute(
       `INSERT INTO checkouts (user_id, subtotal, delivery_fee, platform_fee, credit, discount, promo_id, total, provider, time_zone, late_policy_accepted_at, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [userId, money(subtotal), money(config.deliveryFeeCents), money(config.platformFeeCents), money(credit), money(discount), promo ? promo.id : null, money(total), provider.name, validTimeZone(timeZone), now, now]);
+      [userId, money(subtotal), money(deliveryFeeCents), money(platformFeeCents), money(credit), money(discount), promo ? promo.id : null, money(total), provider.name, validTimeZone(timeZone), now, now]);
 
     if (credit) await credits.spend(db, userId, credit);
     // Held while the payment is open. releaseCheckout gives the use back if it is never paid.
@@ -197,20 +200,20 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, discount_share, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, discount_share, cancel_hours, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
           line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
-          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index] + discountShares[index]), money(discountShares[index]), checkout.insertId]);
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index] + discountShares[index]), money(discountShares[index]), config.cancelHoursBeforePickup, checkout.insertId]);
     }
     return { id: checkout.insertId, lines, credit: credit + discount, email: users[0].email };
   });
 
   const payable = created.lines.map(l => ({ name: `${l.name} (${l.vendorName})`, quantity: l.quantity, unitCents: l.unitCents }));
-  if (config.deliveryFeeCents) payable.push({ name: 'Delivery fee', quantity: 1, unitCents: config.deliveryFeeCents });
-  if (config.platformFeeCents) payable.push({ name: 'Platform fee', quantity: 1, unitCents: config.platformFeeCents });
+  if (deliveryFeeCents) payable.push({ name: 'Delivery fee', quantity: 1, unitCents: deliveryFeeCents });
+  if (platformFeeCents) payable.push({ name: 'Platform fee', quantity: 1, unitCents: platformFeeCents });
 
   let payment;
   try {
@@ -358,7 +361,7 @@ const ORDER_SELECT = `SELECT o.*, v.business_name, v.location, v.closing_time, v
 
 function cancelDeadline(order) {
   const pickup = order.pickup_start_time || order.pickup_end_time;
-  return pickup ? new Date(new Date(pickup).getTime() - config.cancelHoursBeforePickup * HOUR) : null;
+  return pickup ? new Date(new Date(pickup).getTime() - order.cancel_hours * HOUR) : null;
 }
 
 function toOrder(row) {
@@ -381,6 +384,7 @@ function toOrder(row) {
     pickupStart: row.pickup_start_time,
     pickupEnd: row.pickup_end_time,
     cancelBy: deadline,
+    cancelHours: row.cancel_hours,
     pickedUpAt: row.picked_up_at,
     rating: row.rated ? { pickup: row.pickup_stars, service: row.service_stars, quality: row.quality_stars, quantity: row.quantity_stars } : null,
     canRate: row.status === 'completed' && !row.rated,
@@ -485,7 +489,7 @@ async function cancelOrder(userId, orderId) {
     if (!['in_progress', 'ready'].includes(order.status)) throw new OrderError(409, 'This order can no longer be cancelled');
     const deadline = cancelDeadline(order);
     if (!deadline || deadline.getTime() < Date.now()) {
-      throw new OrderError(409, `Orders can only be cancelled up to ${config.cancelHoursBeforePickup} hours before pickup`);
+      throw new OrderError(409, `This order could only be cancelled up to ${order.cancel_hours} hours before pickup`);
     }
 
     const [[others]] = await db.execute(
@@ -643,6 +647,7 @@ async function sweep() {
   if (sweeping) return;
   sweeping = true;
   try {
+    await loadRules();
     const cutoff = new Date(Date.now() - config.checkoutHoldMinutes * 60000);
     const [unpaid] = await pool.execute("SELECT * FROM checkouts WHERE status = 'pending' AND created_at < ? LIMIT 50", [cutoff]);
     for (const checkout of unpaid) {

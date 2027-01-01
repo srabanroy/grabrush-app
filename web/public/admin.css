@@ -66,6 +66,19 @@ td .btn { padding: 4px 10px; font-size: 14px; }
 .pill.warn { background: #ffeab3; color: #5b4300; }
 .pill.bad { background: #fbdedb; color: #821a14; }
 
+dialog ul { padding-left: 20px; }
+.rule { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 8px 24px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rule:last-child { border: 0; padding-bottom: 0; }
+.rule label { font-size: 15px; color: var(--ink); gap: 2px; }
+.rule small { color: var(--muted); font-size: 13px; }
+.rule-value { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.rule-value i { font-style: normal; color: var(--muted); font-size: 14px; }
+.rule-value input[type="number"] { width: 90px; }
+.rule-value input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--green); }
+.rule-value small { flex-basis: 100%; }
+.save-bar { position: sticky; bottom: 12px; display: flex; gap: 10px; align-items: center; background: #fff; border: 1px solid #a9c0b1; border-radius: 12px; padding: 12px 16px; box-shadow: 0 6px 20px rgba(10, 36, 20, .15); }
+.save-bar span { margin-right: auto; font-weight: 600; }
+
 .timeline { list-style: none; padding: 0; }
 .timeline li { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .timeline li:last-child { border: 0; }
@@ -96,7 +109,7 @@ dialog .actions { justify-content: flex-end; }
   .who { margin: 0; padding: 6px 10px; width: 100%; display: flex; justify-content: space-between; align-items: center; }
   .who button { margin: 0; }
   main { padding: 20px 14px 60px; }
-  .two { grid-template-columns: minmax(0, 1fr); }
+  .two, .rule { grid-template-columns: minmax(0, 1fr); }
 }
 @media print {
   .side, .actions, .filters, .no-print, .gr-toast { display: none !important; }

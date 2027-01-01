@@ -15,6 +15,7 @@ const { guardUploads } = require('./src/uploads');
 const { DatabaseSessionStore } = require('./src/sessionStore');
 const { sessionSecret, trustProxy } = require('./src/config');
 const { wantsJson } = require('./src/authRoutes');
+const { loadRules } = require('./src/settings');
 
 const app = express();
 // Behind a hosting proxy, the visitor's address and HTTPS are only known from what the proxy passes on.
@@ -53,6 +54,9 @@ const vendorApiLimiter = rateLimit({ windowMs: 60 * 1000, max: 300, message: { s
 app.use('/login', loginLimiter);
 app.use(['/admin/login', '/admin/invite'], loginLimiter);
 app.use('/vendor', vendorApiLimiter);
+
+// Business rules as last saved by an admin. Without them the request stops, so nobody is charged by the wrong rule.
+app.use((req, res, next) => { loadRules().then(() => next(), next); });
 
 // A suspended account is signed out on its next request.
 app.use(async (req, res, next) => {
