@@ -125,3 +125,33 @@ form label > :is(input, select, textarea), #editForm .col > :is(input, select) {
 .store-type { display: grid; gap: 6px; margin: 0; font-size: 15px; font-weight: 600; }
 .store-type strong { min-height: 46px; display: flex; align-items: center; padding: 0 14px; border-radius: 12px; background: var(--ground); font-weight: 400; }
 .store-type small { font-weight: 400; }
+
+/* Spreadsheet upload */
+.upload-link { margin-bottom: 16px; }
+.upload-steps { display: grid; gap: 14px; }
+.upload-steps .vendor-card { margin: 0; }
+.upload-steps h2, .review h2 { margin-bottom: 6px; }
+.upload-steps h2 label { font: inherit; }
+.upload-steps .actions { margin-top: 12px; }
+.upload-steps .actions a.plain { background: #fff; color: var(--pine); box-shadow: inset 0 0 0 1.5px var(--pine); }
+.upload-steps .statusBox { margin-top: 12px; }
+.upload-steps input[type=file] { width: 100%; margin-top: 12px; }
+.column-guide { margin-top: 14px; }
+.column-guide dt { margin-top: 10px; font-weight: 700; }
+.column-guide dd { margin: 0; font-size: 15px; }
+.review { margin-top: 28px; }
+.review-bar { position: sticky; bottom: 84px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 14px 18px; border-radius: 18px; background: var(--mint); font-weight: 600; }
+.import-row { margin-top: 12px; padding: 14px 18px; border-radius: 18px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--line); }
+.import-row.wrong { box-shadow: inset 0 0 0 2px var(--danger); }
+.import-head { display: flex; align-items: center; gap: 12px; }
+.import-head input { flex: none; width: 22px; height: 22px; min-height: 0; margin: 0; }
+.import-head > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.import-head strong { display: block; }
+.import-note { margin-top: 6px; font-size: 15px; }
+.import-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px; margin-top: 14px; }
+.import-fields[hidden] { display: none; }
+.import-fields label { min-width: 0; font-size: 15px; font-weight: 600; }
+.import-fields :is(input, select) { width: 100%; margin-top: 4px; font-weight: 400; }
+.import-fields [aria-invalid=true] { box-shadow: inset 0 0 0 2px var(--danger); }
+.field-error { display: block; margin-top: 4px; color: var(--danger); font-size: 14px; }
+.field-error:empty { display: none; }

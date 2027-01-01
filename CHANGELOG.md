@@ -2,6 +2,29 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## January 1, 2027 (branch `user-stories/admin`): products from a spreadsheet
+
+Built on the business rules below. No database changes.
+
+### Added
+
+**Upload a spreadsheet** (`/vendor/products/upload`, linked from Products and Add a product), for restaurants and grocery stores.
+Vendors download a template, fill it in and upload it as CSV. Every row is checked and can be fixed on the page, and nothing is
+saved until they press Publish. "Download my products" gives the same file filled in, so quantities, prices and expiry dates can be
+changed in bulk: rows with a Product ID update that product, and only the cells that changed. Items the store already lists are
+left unticked, so uploading a file twice doesn't add everything again. Limits: 500 rows and 1 MB per file, CSV only.
+Files: `api/src/productImport.js`, `web/public/vendor-product-upload.html`, `web/public/product-upload.js`, `api/test/import.test.js`.
+
+### Changed
+
+**Product rules** moved unchanged from `api/src/vendorRoutes.js` to `api/src/productRules.js`, so the form and the upload share them.
+
+### Good to know
+
+- Times in the file are on the store's clock.
+- A downloaded file keeps the quantities of that moment. If items sell before it is uploaded again, the old quantity shows up as a
+  change on the review page, such as "Quantity: 5 → 8".
+
 ## January 1, 2027 (branch `user-stories/admin`): business rules in the back office
 
 Built on `main` at `7c7b350`.

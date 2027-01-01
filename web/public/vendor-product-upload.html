@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Upload a spreadsheet - GrabRush</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/vendor.css" />
+</head>
+<body>
+  <div class="app-container vendor-page">
+    <header class="app-header"><div class="header-top"><h1 class="page-title">Upload a spreadsheet</h1></div></header>
+    <main class="main-content narrow">
+      <div class="upload-steps">
+        <section class="vendor-card">
+          <h2>1. Get the spreadsheet</h2>
+          <p>Open it in Excel or Google Sheets, and fill in one product per row. To change what you already sell, download your products instead.</p>
+          <div class="actions">
+            <a id="templateLink" href="/vendor/products/import/template">Download template</a>
+            <a id="productsLink" class="plain" href="/vendor/products/import/template?products=1">Download my products</a>
+          </div>
+          <details class="column-guide"><summary>What goes in each column</summary><dl id="columnGuide"></dl></details>
+        </section>
+        <section class="vendor-card">
+          <h2><label for="csvFile">2. Upload it</label></h2>
+          <p>Save it as a CSV file first. Nothing goes live until you check it and press Publish.</p>
+          <input type="file" id="csvFile" accept=".csv,text/csv">
+          <div class="statusBox" id="uploadStatus" role="status"></div>
+        </section>
+      </div>
+      <section class="review" id="review" hidden>
+        <h2 tabindex="-1" id="reviewTitle">3. Check and publish</h2>
+        <p id="reviewNotes" class="hint"></p>
+        <div id="rows"></div>
+        <div class="review-bar"><span id="summary" role="status"></span><button type="button" id="publish">Publish</button></div>
+      </section>
+    </main>
+  </div>
+  <nav class="bottom-nav" data-nav="vendor-products"></nav>
+  <script src="/common.js"></script>
+  <script src="/product-upload.js"></script>
+</body>
+</html>
