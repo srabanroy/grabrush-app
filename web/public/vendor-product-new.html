@@ -14,17 +14,8 @@
     <main class="main-content narrow">
     <p class="upload-link">Adding several? <a href="/vendor/products/upload">Use a spreadsheet</a></p>
     <form id="productForm">
-      <label>Photo URL
-        <input type="text" name="image_url" placeholder="https://..." />
-      </label>
-      <label>Upload a photo
-        <input type="file" name="image_file" id="image_file" accept="image/*" />
-      </label>
-      <div class="hint">Without a photo, customers see a drawing of the dish. If you give both, the uploaded file is used.</div>
-      <div class="previewBox">
-        <div class="empty" id="previewEmpty">No photo yet.</div>
-        <img id="imagePreview" alt="Product image preview" />
-      </div>
+      <div class="photo-field"><strong>Photos</strong><div id="photos"></div>
+      <div class="hint">Up to 8. The first is the main photo. Without one, customers see a drawing of the dish.</div></div>
       <label>Product name*
         <input type="text" name="name" required />
       </label>
@@ -78,38 +69,13 @@
   </div>
 <nav class="bottom-nav" data-nav="vendor-products"></nav>
 <script src="/common.js"></script>
+  <script src="/photos.js"></script>
   <script src="/product-form.js"></script>
   <script>
-    const imageUrlInput = document.querySelector('input[name="image_url"]');
-    const imageFileInput = document.getElementById('image_file');
-    const imagePreview = document.getElementById('imagePreview');
-    const previewEmpty = document.getElementById('previewEmpty');
     const productForm = document.getElementById('productForm');
-
-    function setPreview(src){
-      if(!src){
-        imagePreview.style.display='none';
-        imagePreview.removeAttribute('src');
-        previewEmpty.textContent='No photo yet.';
-        previewEmpty.style.display='block';
-        return;
-      }
-      imagePreview.src=src;
-      imagePreview.style.display='block';
-      previewEmpty.style.display='none';
-    }
-
-    function updatePreview(){
-      const file = imageFileInput.files && imageFileInput.files[0];
-      if(file){ setPreview(URL.createObjectURL(file)); return; }
-      const url = imageUrlInput.value.trim();
-      setPreview(url || '');
-    }
-
-    imageUrlInput.addEventListener('input', updatePreview);
-    imageFileInput.addEventListener('change', updatePreview);
-
-    const extras = ProductForm.attach(productForm, () => imagePreview.getAttribute('src'));
+    let extras;
+    const picker = Photos.picker(document.getElementById('photos'), { onChange: () => extras.refresh() });
+    extras = ProductForm.attach(productForm, picker.photos);
 
     document.getElementById('productForm').addEventListener('submit', async (e)=>{
       e.preventDefault();
@@ -120,13 +86,15 @@
         status.textContent='Please fill in all required fields before creating the product.';
         return;
       }
+      if(picker.busy()){ status.className='statusBox error'; status.textContent='Your photos are still uploading. Try again in a moment.'; return; }
       const payload=new FormData(e.target);
+      payload.set('photos', JSON.stringify(picker.photos()));
       ['pickup_start_time','pickup_end_time'].forEach(k => { if(payload.get(k)) payload.set(k, new Date(payload.get(k)).toISOString()); });
       payload.set('time_zone', GR.timeZone());
       try {
         const res = await fetch('/vendor/products', { method:'POST', body: payload });
         const j=await res.json();
-        if(j.success){ status.className='statusBox success'; status.textContent='Published. Customers can see it now.'; e.target.reset(); setPreview(''); extras.refresh(); }
+        if(j.success){ status.className='statusBox success'; status.textContent='Published. Customers can see it now.'; e.target.reset(); picker.set([]); extras.refresh(); }
         else {
           const detailMessage = Array.isArray(j.details) && j.details.length ? j.details.map(detail => detail.message).join(' ') : '';
           status.className='statusBox error';

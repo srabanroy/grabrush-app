@@ -12,6 +12,7 @@ const logger = require('./src/logger');
 const { currentStaff, can } = require('./src/staff');
 
 const { guardUploads } = require('./src/uploads');
+const { removeAbandonedUploads } = require('./src/productPhotos');
 const { DatabaseSessionStore } = require('./src/sessionStore');
 const { sessionSecret, trustProxy } = require('./src/config');
 const { wantsJson } = require('./src/authRoutes');
@@ -26,7 +27,8 @@ const PORT = process.env.PORT || 9001;
 app.post('/stripe/webhook', express.raw({ type: 'application/json' }), stripeWebhook);
 app.use(express.urlencoded({ extended: true }));
 app.use(express.json());
-app.use('/uploads', guardUploads, express.static(path.join(__dirname, 'uploads')));
+// A photo never changes under the same name, so browsers keep it.
+app.use('/uploads', guardUploads, express.static(path.join(__dirname, 'uploads'), { maxAge: '365d', immutable: true }));
 
 // Session middleware
 const sessionStore = new DatabaseSessionStore();
@@ -99,6 +101,7 @@ async function start() {
   await initDatabase();
   // Releases unpaid checkouts and retries failed refunds.
   setInterval(sweep, 60 * 1000).unref();
+  setInterval(() => removeAbandonedUploads().catch(error => logger.error('Removing unused photos failed', error)), 3600000).unref();
   setInterval(() => sessionStore.removeExpired().catch(error => logger.error('Removing old sessions failed', error)), 3600000).unref();
 }
 

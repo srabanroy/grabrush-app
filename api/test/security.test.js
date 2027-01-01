@@ -22,7 +22,7 @@ const referrals = require('../src/referrals');
 const { saveSetting } = require('../src/settings');
 
 const dataDir = path.join(__dirname, '..');
-const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(20)]);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const saved = [];
 
 before(h.startApp);
@@ -127,9 +127,9 @@ test('photos need a sign-in and must really be pictures', async () => {
   assert.equal((await upload('/api/profile/avatar', 'avatar', PNG, 'page.html', cookie)).status, 302);
   const { avatar_url: url } = await h.one('SELECT avatar_url FROM users WHERE id = ?', [customer.id]);
   saved.push(url);
-  assert.match(url, /\.png$/);
+  assert.match(url, /\.webp$/);
   const served = await fetch(h.baseUrl() + url);
-  assert.equal(served.headers.get('content-type'), 'image/png');
+  assert.equal(served.headers.get('content-type'), 'image/webp');
   assert.equal(served.headers.get('x-content-type-options'), 'nosniff');
 
   const stray = path.join(folder, 'old-page.html');

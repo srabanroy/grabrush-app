@@ -2,6 +2,38 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## January 1, 2027 (branch `user-stories/admin`): product photos
+
+### Check before merging or deploying
+
+- **Run `npm ci`.** Two new packages: `sharp` (opens and shrinks photos, needs Node 20.9 or newer) and `fflate` (unzips Excel files).
+- **Added on start-up:** the column `products.more_photos` and the table `photo_uploads`.
+- **Photos uploaded before this** stay as they are until a store replaces them.
+
+### Added
+
+- **Several photos per product**, up to 8, as uploaded files or web links. The first is the main one. Customers swipe or press an arrow.
+- **Product photos page** (`/vendor/product-photos`), and the same photo list in the add and edit forms.
+- **Many photos at once**, on that page and on the spreadsheet review screen. Files are matched to products by name, and the vendor
+  picks the product for the rest. Publishing waits until every photo has a product or is removed.
+- **Spreadsheets can be Excel files** (.xlsx), not only CSV. Several links fit in "Photo links", or in columns named Photo link 2, 3.
+- **For the phone app:** listings have `photos`, and products take `photos` (a list). `image_url` and `image_file` still work.
+
+Files: `api/src/uploads.js`, `api/src/productPhotos.js`, `api/src/spreadsheet.js`, `web/public/photos.js`, `web/public/vendor-photos.html`,
+`api/test/photos.test.js`.
+
+### Changed
+
+- **Every uploaded photo is opened, shrunk to 1200 pixels at most and saved as a new WebP picture**, store logos and profile pictures
+  too. The original file is never kept, so hidden code and the phone's location data are dropped. Animated GIFs become still.
+- **Uploaded photos are kept by browsers for a year**, because a photo never changes under the same name.
+- **Photos uploaded but not used within a day are deleted.**
+
+### Good to know
+
+- The server never opens photo links. The customer's browser loads them from the other site, so they are not shrunk and the other site
+  can change them.
+
 ## January 1, 2027 (branch `user-stories/admin`): products from a spreadsheet
 
 Built on the business rules below. No database changes.
@@ -9,10 +41,10 @@ Built on the business rules below. No database changes.
 ### Added
 
 **Upload a spreadsheet** (`/vendor/products/upload`, linked from Products and Add a product), for restaurants and grocery stores.
-Vendors download a template, fill it in and upload it as CSV. Every row is checked and can be fixed on the page, and nothing is
+Vendors download a template, fill it in and upload it. Every row is checked and can be fixed on the page, and nothing is
 saved until they press Publish. "Download my products" gives the same file filled in, so quantities, prices and expiry dates can be
 changed in bulk: rows with a Product ID update that product, and only the cells that changed. Items the store already lists are
-left unticked, so uploading a file twice doesn't add everything again. Limits: 500 rows and 1 MB per file, CSV only.
+left unticked, so uploading a file twice doesn't add everything again. Limits: 500 rows and 2 MB per file.
 Files: `api/src/productImport.js`, `web/public/vendor-product-upload.html`, `web/public/product-upload.js`, `api/test/import.test.js`.
 
 ### Changed

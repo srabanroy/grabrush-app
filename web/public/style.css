@@ -437,3 +437,10 @@ input[type=range] { min-height: 30px; padding: 0; border: 0; accent-color: var(-
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after { transition-duration: .01ms !important; animation: none !important; }
 }
+
+/* An item with several photos: swipe, or press the arrow */
+.photo-strip { position: relative; }
+.photo-strip > div { display: flex; height: 170px; border-radius: 24px 24px 0 0; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.photo-strip > div::-webkit-scrollbar { display: none; }
+.photo-strip .restaurant-image.photo { flex: 0 0 100%; border-radius: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+.photo-strip > button, .photo-strip > button:hover:not(:disabled) { position: absolute; right: 10px; bottom: 10px; min-height: 36px; padding: 0 12px; border-radius: 18px; background: #fff; color: var(--pine); font-size: 14px; font-weight: 700; }

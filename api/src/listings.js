@@ -2,6 +2,7 @@
 const { pool } = require('../database');
 const config = require('./config');
 const { dateOnly, today, zonedTime, daysUntil } = require('./dates');
+const { photosOf } = require('./productPhotos');
 
 const toCents = value => Math.round(Number(value) * 100);
 
@@ -92,6 +93,7 @@ function toProduct(row) {
     name: row.name,
     description: row.description,
     image: row.image_url,
+    photos: photosOf(row),
     category: row.category,
     brand: row.brand,
     size: row.size,

@@ -1,4 +1,4 @@
-// Spreadsheet upload: many products from one CSV file. Every row is checked with the same rules as the product form,
+// Spreadsheet upload: many products from one Excel or CSV file. Every row is checked with the same rules as the product form,
 // shown to the vendor for fixes, and saved only when they publish.
 const express = require('express');
 const multer = require('multer');
@@ -8,11 +8,13 @@ const logger = require('./logger');
 const { isGrocery } = require('./listings');
 const { dateOnly, isCalendarDate, today, addDays, zonedTime, validTimeZone, DEFAULT_TIME_ZONE } = require('./dates');
 const {
-  createRules, toDate, isImageUrl, pickupWindowError, dineInError, kindError, groceryError, storeType, storeTimeZone, removeUnusedPhoto
+  createRules, toDate, pickupWindowError, dineInError, kindError, groceryError, storeType, storeTimeZone
 } = require('./productRules');
+const { photosOf, photoColumns, ownPhotos, photosError, removeUnusedPhotos } = require('./productPhotos');
+const { readXlsx, SpreadsheetError } = require('./spreadsheet');
 
 const MAX_ROWS = 500;
-const MAX_MEGABYTES = 1;
+const MAX_MEGABYTES = 2;
 const AISLES = ['Produce', 'Dairy & eggs', 'Bakery', 'Meat & seafood', 'Pantry', 'Frozen', 'Drinks', 'Snacks', 'Other'];
 const CATEGORIES = { 'premium-dine-in': 'Premium Dine-in', deals: 'Everyday deals' };
 
@@ -93,6 +95,13 @@ const moment = {
   }
 };
 
+// Several links in one cell, apart by a space, a new line, or a comma before the next link.
+const links = {
+  parse: raw => [...new Set(raw.split(/[\s;|]+|,(?=\s*(?:https?:|\/uploads))/i).map(link => link.replace(/,$/, '')).filter(Boolean))],
+  show: value => value.join(' '),
+  brief: value => `${value.length} photo${value.length === 1 ? '' : 's'}`
+};
+
 /* Columns, in the order of the template. `also` lists other headings vendors' own files use. */
 const COLUMNS = [
   { field: 'id', label: 'Product ID', also: ['id'], ...text(20), hint: 'Leave blank for a new product. Filled in when you download your products, so we know which one to update.' },
@@ -115,7 +124,7 @@ const COLUMNS = [
   { field: 'service_charge_percent', label: 'Service charge %', store: 'restaurant', also: ['service charge'], ...number({ max: 100, message: 'Service charge must be a percentage, such as 18' }), hint: 'For dine-in. Blank means the lowest we allow.' },
   { field: 'is_premium', label: 'Premium', empty: false, ...yesNo, example: 'No' },
   { field: 'enable_today', label: 'Dish of the day', store: 'restaurant', empty: false, ...yesNo, example: 'No' },
-  { field: 'image_url', label: 'Photo link', also: ['photo', 'photo url', 'image', 'image url', 'item image url link'], ...text(500), hint: 'A web address starting with https://. You can also add photos later.' }
+  { field: 'photos', label: 'Photo links', repeats: true, also: ['photo', 'photos', 'photo link', 'photo url', 'image', 'images', 'image link', 'image url', 'picture', 'item image url link'], empty: [], ...links, hint: 'Web addresses starting with https://, the main photo first. Put a space between several, or use more columns named Photo link 2, Photo link 3. To upload photo files instead, leave this blank and add them on the next step.' }
 ];
 
 const columnsFor = type => COLUMNS.filter(c => !c.store || c.store === (type === 'grocery' ? 'grocery' : 'restaurant'));
@@ -165,29 +174,34 @@ class ImportError extends Error {}
 
 // Excel on Windows often saves CSV files in its own encoding instead of UTF-8.
 function decode(bytes) {
-  if (bytes.subarray(0, 2).toString('latin1') === 'PK' || bytes.subarray(0, 4).toString('hex') === 'd0cf11e0') {
-    throw new ImportError('This is an Excel file. In Excel, choose File > Save As, pick "CSV UTF-8", and upload that file.');
+  if (bytes.subarray(0, 4).toString('hex') === 'd0cf11e0') {
+    throw new ImportError('This is an old or password-protected Excel file. Save it as .xlsx without a password, and upload that file.');
   }
   let content;
   try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { content = new TextDecoder('windows-1252').decode(bytes); }
-  if (content.includes('\0')) throw new ImportError('We can\'t read this file. Save your spreadsheet as CSV and upload it again.');
+  if (content.includes('\0')) throw new ImportError('We can\'t read this file. Save your spreadsheet as .xlsx or CSV and upload it again.');
   return content;
 }
 
 // The file as { line, values: { field: text } }, plus the headings we don't know.
 function readFile(bytes, type) {
-  const [heading, ...lines] = parseCsv(decode(bytes));
+  // Excel files are zip files, which start with PK.
+  const [heading, ...lines] = bytes.subarray(0, 2).toString('latin1') === 'PK' ? readXlsx(bytes) : parseCsv(decode(bytes));
   if (!heading) throw new ImportError('This file is empty.');
   const plain = value => value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   const columns = columnsFor(type);
   const taken = new Set();
-  const find = test => name => { const c = columns.find(column => !taken.has(column.field) && test(column, plain(name))); if (c) taken.add(c.field); return c; };
+  const find = test => name => { const c = columns.find(column => (column.repeats || !taken.has(column.field)) && test(column, column.repeats ? plain(name).replace(/ ?\d+$/, '') : plain(name))); if (c) taken.add(c.field); return c; };
   // Our own headings win over similar ones.
   const exact = heading.cells.map(find((c, name) => plain(c.label) === name));
   const fields = heading.cells.map((name, i) => exact[i] || find((c, n) => (c.also || []).includes(n))(name));
   if (!fields.some(c => c && ['name', 'id'].includes(c.field))) throw new ImportError('We can\'t find a "Product name" column. The first row must hold the column names, as in our template.');
   const rows = lines
-    .map(({ line, cells }) => ({ line, values: Object.fromEntries(fields.flatMap((c, i) => (c ? [[c.field, cleanCell(cells[i])]] : []))) }))
+    .map(({ line, cells }) => {
+      const values = {};
+      fields.forEach((c, i) => { if (c) values[c.field] = c.repeats && values[c.field] ? `${values[c.field]} ${cleanCell(cells[i])}`.trim() : cleanCell(cells[i]); });
+      return { line, values };
+    })
     .filter(({ values }) => !/^example:/i.test(values.name || ''))
     .filter(({ values }) => Object.values(values).some(Boolean));
   if (!rows.length) throw new ImportError('There are no products in this file yet. Add one per row, below the column names.');
@@ -213,7 +227,8 @@ async function checkRows(rows, { vendorId, type, zone }) {
   const columns = columnsFor(type);
   const owned = await executeQuery('SELECT * FROM products WHERE vendor_id = ?', [vendorId]);
   if (!owned.success) throw new Error(owned.error);
-  const byId = new Map(owned.data.map(p => [String(p.id), p]));
+  const own = await ownPhotos(vendorId);
+  const byId = new Map(owned.data.map(p => [String(p.id), { ...p, photos: photosOf(p) }]));
   const listed = new Set(owned.data.map(sameItem));
   const inFile = new Set(); const usedIds = new Set();
 
@@ -239,7 +254,7 @@ async function checkRows(rows, { vendorId, type, zone }) {
       const next = show(column, product[field], zone);
       if (!errors[field]) shown[field] = next;
       if (existing && next === now) product[field] = existing[field];
-      else if (existing) changes.push({ field, label, from: now, to: next });
+      else if (existing) changes.push({ field, label, from: column.brief ? column.brief(existing[field]) : now, to: column.brief ? column.brief(product[field]) : next });
     }
 
     if (existing) product.category = product.category === undefined ? existing.category : product.category;
@@ -255,7 +270,7 @@ async function checkRows(rows, { vendorId, type, zone }) {
       pickup_start_time: product.pickup_start_time && new Date(product.pickup_start_time).toISOString(), pickup_end_time: product.pickup_end_time && new Date(product.pickup_end_time).toISOString() });
     for (const [field, message] of Object.entries(found)) if (touched(field)) flag(field, message);
     if (touched('category')) flag('category', kindError(product, type));
-    if (touched('image_url') && product.image_url && !isImageUrl(product.image_url)) flag('image_url', 'The photo link must start with http:// or https://');
+    if (touched('photos')) flag('photos', photosError(product.photos, own));
     if (touched('pickup_start_time') || touched('pickup_end_time')) {
       flag('pickup_end_time', pickupWindowError(product.pickup_start_time, product.pickup_end_time));
       if (product.pickup_end_time && new Date(product.pickup_end_time) <= new Date()) warnings.push('Pickup has already ended, so customers won\'t see this item.');
@@ -281,26 +296,27 @@ const forBrowser = ({ product, existing, ...row }) => ({ ...row, name: product.n
 
 /* Saving. All of it or none of it. */
 
-const SAVED = COLUMNS.map(c => c.field).filter(f => f !== 'id');
+const SAVED = COLUMNS.map(c => c.field).filter(f => !['id', 'photos'].includes(f)).concat('image_url', 'more_photos');
 const stored = (product, field) => (['pickup_start_time', 'pickup_end_time'].includes(field) ? toDate(product[field]) : product[field] ?? null);
 
 async function saveRows(checked, vendorId) {
   const connection = await pool.getConnection();
-  const oldPhotos = [];
+  const dropped = [];
   try {
     await connection.beginTransaction();
     for (const { action, product, existing, changes } of checked) {
+      Object.assign(product, photoColumns(product.photos));
       if (action === 'add') {
         if (!product.dine_in_enabled) Object.assign(product, { dine_in_start: null, dine_in_end: null, service_charge_percent: 0 });
         const values = SAVED.map(f => (['discount', 'service_charge_percent', 'is_premium', 'enable_today', 'dine_in_enabled'].includes(f) ? Number(product[f] || 0) : stored(product, f)));
         await connection.execute(`INSERT INTO products (vendor_id, ${SAVED.join(', ')}) VALUES (?, ${SAVED.map(() => '?').join(', ')})`, [vendorId, ...values]);
       } else if (action === 'update') {
-        const fields = changes.map(c => c.field);
+        const fields = changes.flatMap(c => (c.field === 'photos' ? ['image_url', 'more_photos'] : [c.field]));
         // Turning dine-in on may also have filled in the lowest service charge.
         if (fields.includes('dine_in_enabled') && !fields.includes('service_charge_percent')) fields.push('service_charge_percent');
         await connection.execute(`UPDATE products SET ${fields.map(f => `${f} = ?`).join(', ')} WHERE id = ? AND vendor_id = ?`,
           [...fields.map(f => (f === 'service_charge_percent' ? Number(product[f] || 0) : stored(product, f))), existing.id, vendorId]);
-        if (fields.includes('image_url')) oldPhotos.push(existing.image_url);
+        dropped.push(...existing.photos.filter(url => !product.photos.includes(url)));
       }
     }
     await connection.commit();
@@ -308,7 +324,7 @@ async function saveRows(checked, vendorId) {
     await connection.rollback();
     throw error;
   } finally { connection.release(); }
-  for (const url of oldPhotos) await removeUnusedPhoto(url);
+  await removeUnusedPhotos(dropped);
 }
 
 /* Routes, under /vendor/products/import. The caller has checked that this is a vendor. */
@@ -327,7 +343,7 @@ const route = handler => async (req, res) => {
     const store = { vendorId, type: await storeType(vendorId), zone: validTimeZone(req.query.time_zone) || await storeTimeZone(vendorId, req.body?.time_zone) };
     await handler(req, res, store);
   } catch (error) {
-    if (error instanceof ImportError) return res.status(400).json({ success: false, error: error.message });
+    if (error instanceof ImportError || error instanceof SpreadsheetError) return res.status(400).json({ success: false, error: error.message });
     logger.error('Product import error', error);
     res.status(500).json({ success: false, error: 'Something went wrong, and nothing was saved. Please try again.' });
   }
@@ -337,7 +353,7 @@ const route = handler => async (req, res) => {
 function sentRows(body, type) {
   let rows;
   try { rows = JSON.parse(body?.rows); } catch { /* answered below */ }
-  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) throw new ImportError('Choose a CSV file to upload.');
+  if (!Array.isArray(rows) || !rows.length || rows.length > MAX_ROWS) throw new ImportError('Choose an Excel or CSV file to upload.');
   const known = columnsFor(type).map(c => c.field);
   return rows.map(row => ({
     line: Number(row?.line) || 0,
@@ -356,7 +372,7 @@ router.get('/template', route(async (req, res, { vendorId, type, zone }) => {
   if (req.query.products) {
     const owned = await executeQuery('SELECT * FROM products WHERE vendor_id = ? ORDER BY name, id', [vendorId]);
     if (!owned.success) throw new Error(owned.error);
-    for (const product of owned.data.filter(p => isGrocery(p) === (type === 'grocery'))) rows.push(columns.map(c => show(c, product[c.field], zone)));
+    for (const product of owned.data.filter(p => isGrocery(p) === (type === 'grocery'))) rows.push(columns.map(c => show(c, c.field === 'photos' ? photosOf(product) : product[c.field], zone)));
   } else {
     const examples = { expiry_date: showDate(addDays(today(zone), 14)) };
     rows.push(columns.map(c => examples[c.field] || c.example?.[type === 'grocery' ? 'grocery' : 'restaurant'] || (typeof c.example === 'string' ? c.example : '')));

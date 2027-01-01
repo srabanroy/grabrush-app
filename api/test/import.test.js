@@ -69,7 +69,7 @@ Stew,2,0,,,${inDays(2)} 6 PM,${inDays(2)} 5 PM,Yes,
 Bread,2,4,,,,,,`);
   const fields = data.rows.map(r => Object.keys(r.errors).sort());
   assert.deepEqual(fields, [['name'],
-    ['category', 'dine_in_enabled', 'discount', 'image_url', 'pickup_end_time', 'pickup_start_time', 'price', 'quantity'],
+    ['category', 'dine_in_enabled', 'discount', 'photos', 'pickup_end_time', 'pickup_start_time', 'price', 'quantity'],
     ['dine_in_start', 'pickup_end_time', 'price'], []]);
   const refused = await send(restaurant, 'publish', data.rows);
   assert.equal(refused.status, 400);
@@ -95,7 +95,7 @@ Ham,Acme,1 lb,Deli,4,5,${inDays(0)}`);
 test('downloaded products come back unchanged, and only edited cells are updated', async () => {
   const id = await h.createProduct(restaurant.id);
   const other = await h.createProduct(restaurant.id);
-  await h.pool.query("UPDATE products SET name = '=HYPERLINK(1)', description = 'Line 1\nLine \"2\"', pickup_start_time = '2030-01-05 23:00:00', pickup_end_time = '2030-01-06 01:00:00', image_url = '/uploads/products/a.png', dine_in_start = '11:00', dine_in_end = '21:30', is_premium = 1 WHERE id = ?", [id]);
+  await h.pool.query("UPDATE products SET name = '=HYPERLINK(1)', description = 'Line 1\nLine \"2\"', pickup_start_time = '2030-01-05 23:00:00', pickup_end_time = '2030-01-06 01:00:00', image_url = '/uploads/products/a.png', more_photos = '[\"https://x.test/b.jpg\"]', dine_in_start = '11:00', dine_in_end = '21:30', is_premium = 1 WHERE id = ?", [id]);
   const { text } = await call(restaurant, `template?products=1&time_zone=${ZONE}`);
   assert.match(text, /,'=HYPERLINK\(1\),/, 'never a formula');
   const { data } = await check(restaurant, text);
@@ -138,11 +138,11 @@ test('the template uploads as it is, and files we cannot use say why', async () 
     assert.deepEqual([own.action, own.errors], ['add', {}], 'the example is a valid product');
   }
   const error = async file => (await check(restaurant, file)).data.error;
-  assert.match(await error('PK\x03\x04rest'), /Excel file/);
+  assert.match(await error('PK\x03\x04rest'), /read this Excel file/);
   assert.match(await error(''), /empty/);
   assert.match(await error('Colour,Weight\nred,1'), /Product name/);
   assert.match(await error(`Name,Price\n${'Pie,1\n'.repeat(501)}`), /at most 500/);
-  assert.match(await error(`Name\n${'x'.repeat(1100000)}`), /1 MB/);
+  assert.match(await error(`Name\n${'x'.repeat(2200000)}`), /2 MB/);
   // Excel's own encoding on Windows.
   assert.equal((await check(restaurant, Buffer.from('Name,Price,Quantity\nCr\xe8me,4,1', 'latin1'))).data.rows[0].values.name, 'Crème');
 });

@@ -86,7 +86,7 @@ function createWeb(apiUrl) {
   const forGrocers = { dashboard: 'vendor-grocery-dashboard', 'mystery-boxes/new': null };
   for (const [route, name] of [
     ['dashboard', 'vendor-dashboard'], ['orders-page', 'vendor-orders'], ['products-page', 'vendor-products'],
-    ['product-edit', 'vendor-product-edit'], ['account', 'vendor-account'], ['products/new', 'vendor-product-new'], ['products/upload', 'vendor-product-upload'],
+    ['product-edit', 'vendor-product-edit'], ['account', 'vendor-account'], ['products/new', 'vendor-product-new'], ['products/upload', 'vendor-product-upload'], ['product-photos', 'vendor-photos'],
     ['mystery-boxes/new', 'vendor-mystery-box-new'], ['schedule-offer', 'vendor-schedule-offer'], ['payouts', 'vendor-payouts'], ['insights', 'vendor-insights']
   ]) {
     page(`/vendor/${route}`, vendor, (req, res) => {

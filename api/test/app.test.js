@@ -19,7 +19,7 @@ const h = require('./helpers');
 const payments = require('../src/payments');
 
 const PASSWORD = 'Test-pass-1';
-const PNG = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.alloc(20)]);
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 before(h.startApp);
 after(h.stopApp);
@@ -173,6 +173,6 @@ test('an avatar upload from the app answers with the photo address', async () =>
   const response = await fetch(h.baseUrl() + '/api/profile/avatar', { method: 'POST', headers: { Accept: 'application/json', Authorization: `Bearer ${token}` }, body: form });
   const data = await response.json();
   assert.equal(data.success, true);
-  assert.match(data.url, /^\/uploads\/avatars\/[\w-]+\.png$/);
+  assert.match(data.url, /^\/uploads\/avatars\/[\w-]+\.webp$/);
   fs.rmSync(path.join(__dirname, '..', data.url), { force: true });
 });

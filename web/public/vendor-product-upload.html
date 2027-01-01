@@ -24,14 +24,15 @@
         </section>
         <section class="vendor-card">
           <h2><label for="csvFile">2. Upload it</label></h2>
-          <p>Save it as a CSV file first. Nothing goes live until you check it and press Publish.</p>
-          <input type="file" id="csvFile" accept=".csv,text/csv">
+          <p>Excel (.xlsx) and CSV files both work, from Google Sheets too. Nothing goes live until you check it and press Publish.</p>
+          <input type="file" id="csvFile" accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
           <div class="statusBox" id="uploadStatus" role="status"></div>
         </section>
       </div>
       <section class="review" id="review" hidden>
         <h2 tabindex="-1" id="reviewTitle">3. Check and publish</h2>
         <p id="reviewNotes" class="hint"></p>
+        <div id="batch"></div>
         <div id="rows"></div>
         <div class="review-bar"><span id="summary" role="status"></span><button type="button" id="publish">Publish</button></div>
       </section>
@@ -39,6 +40,7 @@
   </div>
   <nav class="bottom-nav" data-nav="vendor-products"></nav>
   <script src="/common.js"></script>
+  <script src="/photos.js"></script>
   <script src="/product-upload.js"></script>
 </body>
 </html>

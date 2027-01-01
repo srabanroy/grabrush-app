@@ -196,6 +196,15 @@ async function initDatabase() {
   await ensureColumn('products','expiry_date','expiry_date DATE NULL');
 
   // Dine-in: hours are the store's local time, every day
+  // Photos after the main one (image_url), as a JSON list.
+  await ensureColumn('products','more_photos','more_photos TEXT NULL');
+  // Who uploaded which photo. Photos that are not put on a product are deleted after a day.
+  await executeQuery(`CREATE TABLE IF NOT EXISTS photo_uploads (
+    url VARCHAR(120) PRIMARY KEY,
+    vendor_id INT NOT NULL,
+    created_at DATETIME NOT NULL,
+    INDEX (vendor_id), INDEX (created_at)
+  )`);
   await ensureColumn('products','dine_in_enabled','dine_in_enabled BOOLEAN NOT NULL DEFAULT FALSE');
   await ensureColumn('products','dine_in_start','dine_in_start TIME NULL');
   await ensureColumn('products','dine_in_end','dine_in_end TIME NULL');

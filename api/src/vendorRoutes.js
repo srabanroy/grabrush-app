@@ -10,9 +10,10 @@ const { AdminError } = require('./staff');
 const { isGrocery } = require('./listings');
 const { isCalendarDate, dateOnly } = require('./dates');
 const {
-  toDate, isImageUrl, pickupWindowError, CLOCK, percentBetween, extraRules, createRules,
-  dineInError, storeType, kindError, groceryError, storeTimeZone, normalizeBoolean, removeUnusedPhoto
+  toDate, pickupWindowError, CLOCK, percentBetween, extraRules, createRules,
+  dineInError, storeType, kindError, groceryError, storeTimeZone, normalizeBoolean
 } = require('./productRules');
+const { isImageUrl, photosOf, photoColumns, readPhotos, ownPhotos, photosError, rememberUpload, removeUnusedPhotos } = require('./productPhotos');
 const productImport = require('./productImport');
 const { notify, listNotifications, markAllRead } = require('./notifications');
 const { PHOTO_URL, photoUpload, removePhoto } = require('./uploads');
@@ -27,7 +28,7 @@ function requireVendor(req, res, next) {
   next();
 }
 
-const handleProductImageUpload = photoUpload('image_file', 'products', 5);
+const handleProductImageUpload = photoUpload('image_file', 'products', 15);
 
 // Mystery boxes are for restaurants only.
 async function restaurantsOnly(req, res, next) {
@@ -38,6 +39,14 @@ async function restaurantsOnly(req, res, next) {
 // Orders a vendor should see: paid ones, including those the customer later cancelled.
 const VISIBLE_ORDER = "o.status <> 'pending_payment' AND NOT (o.status = 'cancelled' AND o.cancelled_at IS NULL)";
 const EARNING_ORDER = "status IN ('in_progress','ready','completed')";
+
+// Uploads one photo and answers with its address, to be sent in a product's `photos`.
+router.post('/photos', requireVendor, handleProductImageUpload, async (req, res, next) => {
+  if (!req.photoUrl) return res.status(400).json({ success: false, error: 'Choose a photo' });
+  const saved = await rememberUpload(req.photoUrl, req.session.userId);
+  if (!saved.success) { removePhoto(req.photoUrl); return next(new Error(saved.error)); }
+  res.status(201).json({ success: true, url: req.photoUrl });
+});
 
 // Create product
 router.post('/products',
@@ -65,14 +74,17 @@ router.post('/products',
         || dineInError(req.body)
         || groceryError(req.body, await storeTimeZone(vendorId, req.body.time_zone));
       const dineIn = normalizeBoolean(req.body.dine_in_enabled);
-      if (windowError || (image_url && !isImageUrl(image_url))) {
+      // `photos` is the whole list. One `image_file` or `image_url` still works.
+      const sent = readPhotos(req.body.photos) ?? (req.body.photos === undefined ? [image_url].filter(Boolean) : null);
+      const photoError = photosError(sent, sent?.length ? await ownPhotos(vendorId) : new Set());
+      if (windowError || photoError) {
         removePhoto(req.photoUrl);
-        return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
+        return res.status(400).json({ success: false, error: windowError || photoError });
       }
-      const resolvedImageUrl = req.photoUrl || image_url || null;
-      const insertQuery = `INSERT INTO products (vendor_id, image_url, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, product_type, expiry_date,
-        dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
-      const params = [vendorId, resolvedImageUrl, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
+      const photos = photoColumns(req.photoUrl ? [req.photoUrl, ...(req.body.photos === undefined ? [] : sent)] : sent);
+      const insertQuery = `INSERT INTO products (vendor_id, image_url, more_photos, name, description, category, quantity, price, discount, is_premium, pickup_start_time, pickup_end_time, enable_today, brand, size, grocery_type, product_type, expiry_date,
+        dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
+      const params = [vendorId, photos.image_url, photos.more_photos, name, description || null, category || null, quantity !== undefined && quantity !== null && quantity !== '' ? quantity : 0, price, discount || 0, normalizeBoolean(is_premium) ? 1 : 0, toDate(pickup_start_time), toDate(pickup_end_time), normalizeBoolean(enable_today) ? 1 : 0,
         brand || null, size || null, grocery_type || null, product_type || null, expiry_date || null,
         dineIn ? 1 : 0, dineIn ? req.body.dine_in_start : null, dineIn ? req.body.dine_in_end : null, dineIn ? Number(req.body.service_charge_percent ?? config.minServicePercent) : 0];
       const result = await executeQuery(insertQuery, params);
@@ -117,7 +129,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         details: errors.array().map(e => ({ field: e.path || e.param, message: e.msg }))
       });
     }
-    const verify = await executeQuery('SELECT id, image_url, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
+    const verify = await executeQuery('SELECT id, image_url, more_photos, category, brand, expiry_date, dine_in_enabled, dine_in_start, dine_in_end, service_charge_percent FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) {
       removePhoto(req.photoUrl);
       return res.status(404).json({ success:false, error:'Product not found' });
@@ -132,10 +144,18 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
     if (!windowError && ['category', 'brand', 'expiry_date'].some(f => req.body[f] !== undefined)) {
       windowError = groceryError({ ...existingProduct, ...req.body }, await storeTimeZone(vendorId, req.body.time_zone));
     }
-    if (windowError || (req.body.image_url && req.body.image_url !== existingProduct.image_url && !isImageUrl(req.body.image_url))) {
+    // `photos` replaces the whole list. One `image_file` or `image_url` replaces only the main photo.
+    const before = photosOf(existingProduct);
+    let photos;
+    if (req.body.photos !== undefined) photos = readPhotos(req.body.photos);
+    else if (req.photoUrl) photos = before.slice(1);
+    else if (req.body.image_url !== undefined) photos = [req.body.image_url, ...before.slice(1)].filter(Boolean);
+    const photoError = photos === undefined ? null : photosError(photos, await ownPhotos(vendorId));
+    if (windowError || photoError) {
       removePhoto(req.photoUrl);
-      return res.status(400).json({ success: false, error: windowError || 'Image URL must start with http:// or https://' });
+      return res.status(400).json({ success: false, error: windowError || photoError });
     }
+    if (req.photoUrl) photos = [req.photoUrl, ...photos];
     const fields = ['name','description','category','quantity','price','discount','is_premium','pickup_start_time','pickup_end_time','enable_today','brand','size','grocery_type','product_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'];
     const updates = []; const params = [];
     fields.forEach(f => {
@@ -148,12 +168,10 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
         else params.push(req.body[f]);
       }
     });
-    let nextImageUrl;
-    if (req.photoUrl) nextImageUrl = req.photoUrl;
-    else if (req.body.image_url !== undefined) nextImageUrl = req.body.image_url || null;
-    if (nextImageUrl !== undefined) {
-      updates.push('image_url = ?');
-      params.push(nextImageUrl);
+    if (photos) {
+      const columns = photoColumns(photos);
+      updates.push('image_url = ?', 'more_photos = ?');
+      params.push(columns.image_url, columns.more_photos);
     }
     if(updates.length === 0) return res.json({ success:true, data:{ id: productId } });
     params.push(productId);
@@ -164,9 +182,7 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
       return res.status(500).json({ success:false, error:upd.error });
     }
     const fresh = await executeQuery('SELECT * FROM products WHERE id = ?', [productId]);
-    if (nextImageUrl !== undefined && nextImageUrl !== existingProduct.image_url) {
-      await removeUnusedPhoto(existingProduct.image_url);
-    }
+    if (photos) await removeUnusedPhotos(before.filter(url => !photos.includes(url)));
     res.json({ success:true, data:fresh.data[0] });
   } catch(err){
     removePhoto(req.photoUrl);
@@ -179,11 +195,11 @@ router.put('/products/:id', requireVendor, handleProductImageUpload, [
 router.delete('/products/:id', requireVendor, async (req, res) => {
   try {
     const vendorId = req.session.userId; const productId = req.params.id;
-    const verify = await executeQuery('SELECT id, image_url FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
+    const verify = await executeQuery('SELECT id, image_url, more_photos FROM products WHERE id = ? AND vendor_id = ?', [productId, vendorId]);
     if(!verify.success || verify.data.length === 0) return res.status(404).json({ success:false, error:'Product not found' });
     const del = await executeQuery('DELETE FROM products WHERE id = ?', [productId]);
     if(!del.success) return res.status(500).json({ success:false, error:del.error });
-    await removeUnusedPhoto(verify.data[0].image_url);
+    await removeUnusedPhotos(photosOf(verify.data[0]));
     res.json({ success:true, data:{ id: productId, deleted:true } });
   } catch(err){
     logger.error('Delete product error', err);
@@ -197,7 +213,7 @@ router.get('/products', requireVendor, async (req, res) => {
     const vendorId = req.session.userId;
     const result = await executeQuery('SELECT * FROM products WHERE vendor_id = ? ORDER BY created_at DESC', [vendorId]);
     if (!result.success) return res.status(500).json({ success: false, error: result.error });
-    res.json({ success: true, data: result.data });
+    res.json({ success: true, data: result.data.map(({ more_photos, ...p }) => ({ ...p, photos: photosOf({ ...p, more_photos }) })) });
   } catch (error) {
     logger.error('List products error', error);
     res.status(500).json({ success: false, error: 'Failed to list products' });

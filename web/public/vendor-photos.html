@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="/dishes/box.svg">
+  <title>Product photos - GrabRush</title>
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/vendor.css" />
+</head>
+<body>
+  <div class="app-container vendor-page">
+    <header class="app-header"><div class="header-top"><h1 class="page-title">Product photos</h1></div></header>
+    <main class="main-content narrow">
+      <div id="batch"></div>
+      <div class="filters" id="filters"><button type="button" data-show="all">All products</button><button type="button" data-show="none">Without photos</button></div>
+      <div id="products"></div>
+    </main>
+  </div>
+  <nav class="bottom-nav" data-nav="vendor-products"></nav>
+  <script src="/common.js"></script>
+  <script src="/photos.js"></script>
+  <script>
+    (() => {
+      const list = document.getElementById('products');
+      const filters = document.getElementById('filters');
+      let products = [];
+      let show = new URLSearchParams(location.search).get('show') === 'none' ? 'none' : 'all';
+
+      // Saves one product at a time in order, so two quick changes can't undo each other.
+      function save(product) {
+        product.saving = (product.saving || Promise.resolve()).then(async () => {
+          const status = product.el.querySelector('[data-status]');
+          status.textContent = 'Saving...';
+          try {
+            await GR.request(`/vendor/products/${product.id}`, { method: 'PUT', body: { photos: product.picker.photos() } });
+            status.textContent = 'Saved';
+          } catch (error) { status.textContent = 'Not saved'; GR.toast(`${product.name}: ${error.message}`, true); }
+        });
+      }
+
+      // A product stays on screen while it is being worked on, even once it has a photo.
+      function filter() {
+        let shown = 0;
+        products.forEach(p => { p.el.hidden = show === 'none' && p.picker.photos().length > 0; shown += !p.el.hidden; });
+        filters.querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.show === show); b.setAttribute('aria-pressed', String(b.dataset.show === show)); });
+        const empty = list.querySelector('.listing-empty');
+        empty.hidden = shown > 0;
+        empty.innerHTML = products.length ? 'Every product has a photo.' : 'Nothing here yet. <a href="/vendor/products/new">Add a product</a>';
+      }
+
+      filters.addEventListener('click', event => { if (event.target.dataset.show) { show = event.target.dataset.show; filter(); } });
+
+      GR.request('/vendor/products').then(({ data }) => {
+        products = data;
+        list.innerHTML = '<p class="listing-empty" hidden></p>';
+        products.forEach(product => {
+          const el = document.createElement('section');
+          el.className = 'vendor-card photo-card';
+          el.innerHTML = `<div class="photo-card-head"><h2>${GR.esc(product.name)}${product.size ? ` (${GR.esc(product.size)})` : ''}</h2><span class="hint" data-status role="status"></span></div><div></div>`;
+          list.append(el);
+          product.el = el;
+          product.picker = Photos.picker(el.lastElementChild, { photos: product.photos, name: product.name, onChange: () => save(product) });
+        });
+        filter();
+        Photos.batch(document.getElementById('batch'), {
+          items: () => products.map(p => ({ key: String(p.id), name: p.name, size: p.size, brand: p.brand })),
+          add(key, url) {
+            const product = products.find(p => String(p.id) === key);
+            const photos = product.picker.photos();
+            if (photos.length >= Photos.MAX) return false;
+            product.picker.set([...photos, url]);
+            save(product);
+            return true;
+          }
+        });
+      }).catch(error => GR.toast(error.message, true));
+    })();
+  </script>
+</body>
+</html>

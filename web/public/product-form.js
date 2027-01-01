@@ -32,7 +32,7 @@ const ProductForm = (() => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   }
 
-  function attach(form, imageUrl) {
+  function attach(form, photos) {
     const { elements } = form;
     const row = name => elements[name].closest('.row-2, .row') || elements[name].closest('label');
     row('category').insertAdjacentHTML('afterend', groceryFields + dineInFields);
@@ -78,7 +78,7 @@ const ProductForm = (() => {
       preview.querySelector('.listing-preview').innerHTML = GR.productCard({
         type: 'product', id: 0, vendorId: 0, vendorName: 'Your store',
         name: elements.name.value || 'Product name', description: elements.description.value,
-        image: imageUrl(), isPremium: ['true', '1'].includes(elements.is_premium.value),
+        image: photos()[0], photos: photos(), isPremium: ['true', '1'].includes(elements.is_premium.value),
         brand: isGrocery ? elements.brand.value : '', size: isGrocery ? elements.size.value : '',
         freshUntil: isGrocery ? elements.expiry_date.value : null,
         closeToExpiry: !!rules && isGrocery && !!elements.expiry_date.value && GR.daysLeft(elements.expiry_date.value) <= rules.closeToExpiryDays,

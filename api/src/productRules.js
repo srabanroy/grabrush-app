@@ -4,14 +4,11 @@ const { executeQuery } = require('../database');
 const config = require('./config');
 const { isGrocery, freshEnough } = require('./listings');
 const { validTimeZone, isCalendarDate } = require('./dates');
-const { removePhoto } = require('./uploads');
 
 // Browsers send pickup times as UTC. An empty value clears the time.
 function toDate(value) {
   return value ? new Date(value) : null;
 }
-
-const isImageUrl = value => /^https?:\/\//i.test(value);
 
 function pickupWindowError(start, end) {
   if (start && end && new Date(end) <= new Date(start)) return 'Pickup must end after it starts';
@@ -83,14 +80,6 @@ function normalizeBoolean(value) {
   return value === true || value === 'true' || value === '1' || value === 1;
 }
 
-// Removes a product's old photo, unless something else still shows it.
-async function removeUnusedPhoto(url) {
-  if (!url) return;
-  const used = await executeQuery(
-    'SELECT 1 FROM products WHERE image_url = ? UNION ALL SELECT 1 FROM mystery_boxes WHERE image_url = ? UNION ALL SELECT 1 FROM vendors WHERE logo_url = ? LIMIT 1', [url, url, url]);
-  if (used.success && !used.data.length) removePhoto(url);
-}
-
 // A new product.
 const createRules = [
   body('name').trim().notEmpty().withMessage('Name is required').bail().isLength({ min: 2 }).withMessage('Name must be at least 2 characters'),
@@ -105,6 +94,6 @@ const createRules = [
 ];
 
 module.exports = {
-  toDate, isImageUrl, pickupWindowError, CLOCK, percentBetween, extraRules, createRules,
-  dineInError, storeType, kindError, groceryError, storeTimeZone, normalizeBoolean, removeUnusedPhoto
+  toDate, pickupWindowError, CLOCK, percentBetween, extraRules, createRules,
+  dineInError, storeType, kindError, groceryError, storeTimeZone, normalizeBoolean
 };

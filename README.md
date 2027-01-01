@@ -248,7 +248,8 @@ Open `http://localhost:9000`. (`dev:api` and `dev:web` restart on changes.)
 4. **Food Photos** (`/food-photos`) - Authenticated customers see random food photos
 5. **Vendor Dashboard** (`/vendor/dashboard`) - Vendor overview, metrics, products, boxes, orders
 6. **Add Product** (`/vendor/products/new`) - Form to create product
-   - **Upload a spreadsheet** (`/vendor/products/upload`) - Add or update up to 500 products from a CSV file
+   - **Upload a spreadsheet** (`/vendor/products/upload`) - Add or update up to 500 products from an Excel or CSV file, and match many photos to them by file name
+   - **Product photos** (`/vendor/product-photos`) - Add, remove and reorder every product's photos
 7. **Create Mystery Box** (`/vendor/mystery-boxes/new`) - Compose product bundle
 
 ## Pages
@@ -280,9 +281,10 @@ Base: `http://localhost:9000`
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | POST | /vendor/products | Create product |
+| POST | /vendor/photos | Upload one photo (`image_file`, 15 MB at most). Answers with its `url`, to send in a product's `photos` |
 | GET  | /vendor/products/import/template | CSV template for many products. `?products=1` fills it with the store's products |
 | GET  | /vendor/products/import/columns | The columns a store can use, with hints and choices |
-| POST | /vendor/products/import/check | Check a CSV (`file`) or edited rows (`rows`, JSON). Saves nothing |
+| POST | /vendor/products/import/check | Check an Excel (.xlsx) or CSV file (`file`) or edited rows (`rows`, JSON). Saves nothing |
 | POST | /vendor/products/import/publish | Save checked rows: all of them, or none if one has a mistake |
 | GET  | /vendor/products | List vendor products |
 | PUT  | /vendor/products/:id | Update product fields |

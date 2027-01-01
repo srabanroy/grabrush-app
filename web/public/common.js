@@ -243,9 +243,26 @@ const GR = (() => {
       </div></article>`;
   }
 
+  // Every photo of an item. Most have one, or the drawing.
+  const photoStrip = item => (item.photos && item.photos.length > 1
+    ? `<div class="photo-strip"><div>${item.photos.map(image => picture({ ...item, image }, 'restaurant-image')).join('')}</div>
+        <button type="button" data-next-photo aria-label="Next photo of ${esc(item.name)}">1/${item.photos.length} ›</button></div>`
+    : picture(item, 'restaurant-image'));
+  const photoAt = strip => Math.round(strip.scrollLeft / strip.clientWidth);
+  document.addEventListener('click', event => {
+    const button = event.target.closest && event.target.closest('[data-next-photo]');
+    if (!button) return;
+    const strip = button.previousElementSibling;
+    strip.scrollTo({ left: ((photoAt(strip) + 1) % strip.children.length) * strip.clientWidth, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  });
+  document.addEventListener('scroll', event => {
+    const strip = event.target;
+    if (strip.parentElement && strip.parentElement.classList.contains('photo-strip')) strip.nextElementSibling.textContent = `${photoAt(strip) + 1}/${strip.children.length} ›`;
+  }, true);
+
   function productCard(item) {
     return `<article class="mystery-box-card ${item.dineIn ? 'kind-dine' : item.category === 'grocery' ? 'kind-grocery' : ''}">
-      ${picture(item, 'restaurant-image')}
+      ${photoStrip(item)}
       ${item.closeToExpiry ? '<span class="expiry-tag">Close to expiry</span>' : ''}
       ${item.isPremium || item.dineIn ? `<span class="premium-badge">${[item.isPremium ? '★ Premium' : '', item.dineIn ? 'Dine-in' : ''].filter(Boolean).join(' · ')}</span>` : ''}
       <a class="restaurant-name-below-image" href="/vendor-profile?id=${item.vendorId}">${esc(item.vendorName)} ${starsHtml(item.vendorRating)}</a>

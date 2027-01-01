@@ -17,23 +17,8 @@
       <input type="text" id="name" name="name" required />
       <label for="description">Description</label>
       <textarea id="description" name="description"></textarea>
-      <label for="image_url">New photo URL</label>
-      <input type="text" id="image_url" name="image_url" placeholder="https://..." />
-      <label for="image_file">Upload a new photo</label>
-      <input type="file" id="image_file" name="image_file" accept="image/*" />
-      <div class="hint">Leave both empty to keep the current photo. If you give both, the uploaded file is used.</div>
-      <div class="image-grid">
-        <div class="image-panel">
-          <strong>Current photo</strong>
-          <div class="empty" id="currentImageEmpty">No photo.</div>
-          <img id="currentImagePreview" alt="Current product image" />
-        </div>
-        <div class="image-panel">
-          <strong>New photo</strong>
-          <div class="empty" id="newImageEmpty">Nothing chosen.</div>
-          <img id="newImagePreview" alt="New product image preview" />
-        </div>
-      </div>
+      <div class="photo-field"><strong>Photos</strong><div id="photos"></div>
+      <div class="hint">Up to 8. The first is the main photo. Changes are kept when you save.</div></div>
       <div class="row">
         <div class="col">
           <label for="price">Price</label>
@@ -96,61 +81,33 @@
   </div>
 <nav class="bottom-nav" data-nav="vendor-products"></nav>
 <script src="/common.js"></script>
+<script src="/photos.js"></script>
 <script src="/product-form.js"></script>
 <script>
   function getParam(key){ const u=new URL(window.location.href); return u.searchParams.get(key); }
   async function fetchJSON(url,opt={}){ const headers = { ...(opt.headers || {}) }; if(!(opt.body instanceof FormData) && !headers['Content-Type']) headers['Content-Type']='application/json'; const r= await fetch(url,{ ...opt, headers }); const data = await r.json(); if(!r.ok) throw new Error(data.error || ('HTTP '+r.status)); return data; }
   const id = getParam('id'); if(!id){ document.getElementById('editForm').innerHTML='<p>No product id provided.</p>'; }
-  const currentImagePreview = document.getElementById('currentImagePreview');
-  const currentImageEmpty = document.getElementById('currentImageEmpty');
-  const newImagePreview = document.getElementById('newImagePreview');
-  const newImageEmpty = document.getElementById('newImageEmpty');
-  const imageUrlInput = document.getElementById('image_url');
-  const imageFileInput = document.getElementById('image_file');
-
-  function setImage(previewEl, emptyEl, src, emptyText){
-    if(!src){
-      previewEl.style.display='none';
-      previewEl.removeAttribute('src');
-      emptyEl.textContent=emptyText;
-      emptyEl.style.display='block';
-      return;
-    }
-    previewEl.src=src;
-    previewEl.style.display='block';
-    emptyEl.style.display='none';
-  }
-
-  function updateNewPreview(){
-    const file = imageFileInput.files && imageFileInput.files[0];
-    if(file){ setImage(newImagePreview, newImageEmpty, URL.createObjectURL(file), 'Nothing chosen.'); return; }
-    const url = imageUrlInput.value.trim();
-    setImage(newImagePreview, newImageEmpty, url || '', 'Nothing chosen.');
-  }
-
-  imageUrlInput.addEventListener('input', updateNewPreview);
-  imageFileInput.addEventListener('change', updateNewPreview);
+  let extras;
+  const picker = Photos.picker(document.getElementById('photos'), { onChange: () => extras.refresh() });
 
   // A UTC time as the value a datetime-local field expects.
   function toLocalInput(value){ if(!value) return ''; const d=new Date(value); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16); }
   const field = name => document.getElementById(name) || document.getElementById('editForm').elements[name];
 
-  const extras = ProductForm.attach(document.getElementById('editForm'), () => newImagePreview.getAttribute('src') || currentImagePreview.getAttribute('src'));
+  extras = ProductForm.attach(document.getElementById('editForm'), picker.photos);
 
-  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); setImage(currentImagePreview, currentImageEmpty, prod.image_url || '', 'No photo.'); extras.fill(prod); } catch(e){ document.getElementById('status').textContent=e.message; }
+  async function load(){ try { const data = await fetchJSON('/vendor/products'); if(!data.success) throw new Error('Load failed'); const prod = data.data.find(p=>String(p.id)===String(id)); if(!prod){ document.getElementById('editForm').innerHTML='<p>Product not found.</p>'; return; } const categorySelect = document.getElementById('category'); const categoryValue = prod.category || ''; if(categoryValue && !Array.from(categorySelect.options).some(option => option.value === categoryValue)){ const customOption = document.createElement('option'); customOption.value = categoryValue; customOption.textContent = categoryValue; categorySelect.appendChild(customOption); } Object.entries({ name:prod.name, description:prod.description||'', price:prod.price, discount:prod.discount, quantity:prod.quantity, category:categoryValue, is_premium: prod.is_premium?1:0, enable_today: prod.enable_today?1:0 }).forEach(([k,v])=>{ const el=document.getElementById(k); if(el) el.value=v; }); ['pickup_start_time','pickup_end_time'].forEach(k=>{ document.getElementById(k).value = toLocalInput(prod[k]); }); picker.set(prod.photos); extras.fill(prod); } catch(e){ document.getElementById('status').textContent=e.message; }
   }
   async function save(e){
     e.preventDefault();
+    if(picker.busy()){ field('status').textContent='Your photos are still uploading. Try again in a moment.'; return; }
     const payload = new FormData();
     ['name','description','category','price','is_premium','enable_today','brand','size','grocery_type','product_type','expiry_date','dine_in_enabled','dine_in_start','dine_in_end','service_charge_percent'].forEach(k => payload.append(k, field(k).value));
     payload.append('discount', field('discount').value || '0');
     payload.append('quantity', field('quantity').value || '0');
     ['pickup_start_time','pickup_end_time'].forEach(k => payload.append(k, field(k).value ? new Date(field(k).value).toISOString() : ''));
     payload.append('time_zone', GR.timeZone());
-    const imageUrl = imageUrlInput.value.trim();
-    if(imageUrl) payload.append('image_url', imageUrl);
-    const file = imageFileInput.files && imageFileInput.files[0];
-    if(file) payload.append('image_file', file);
+    payload.append('photos', JSON.stringify(picker.photos()));
     try {
       await fetchJSON('/vendor/products/'+id, { method:'PUT', body: payload });
       field('status').textContent = 'Saved';
