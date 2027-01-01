@@ -333,6 +333,30 @@ test('customer records combine orders, emails, messages, notes and tags', async 
   assert.match((await asAdmin('GET', '/contacts.csv?type=customer')).text, /Austin; VIP/);
 });
 
+test('support refunds a reported order once, and it comes off the store\'s sales', async () => {
+  await signIn();
+  const order = await buy(customer.id, { price: 20, startsIn: -1, endsIn: 1 });
+  const { threadId } = (await asCustomer('POST', `/api/orders/${order.id}/problem`, { kind: 'wrong' })).data;
+  const refund = percent => asSupport('POST', `/inbox/${threadId}/refund`, { percent });
+  assert.equal((await refund(50)).status, 409, 'not while it can still be collected');
+  assert.equal((await asSupport('GET', `/inbox/${threadId}`)).data.order.canRefund, false);
+  await h.pool.query('UPDATE orders SET pickup_end_time = ? WHERE id = ?', [new Date(Date.now() - 60000), order.id]);
+  const seen = (await asSupport('GET', `/inbox/${threadId}`)).data.order;
+  assert.deepEqual([seen.id, seen.missed, seen.canRefund], [order.id, true, true]);
+  for (const bad of [0, 101, 1.5, '50', undefined]) assert.equal((await refund(bad)).status, 400);
+  const answers = await Promise.all([refund(50), refund(50)]);
+  assert.deepEqual(answers.map(a => a.status).sort(), [200, 409]);
+  const row = await h.one("SELECT COUNT(*) AS n, SUM(amount) AS total, MAX(vendor_id) AS vendor FROM transactions WHERE kind = 'refund' AND order_id = ?", [order.id]);
+  assert.deepEqual([row.n, Number(row.total), row.vendor], [1, -10, vendor.id]);
+  const mine = (await asCustomer('GET', '/api/orders')).data.orders[0];
+  assert.deepEqual([mine.refundStatus, mine.refundAmount], ['refunded', 10]);
+  assert.ok(await h.one("SELECT id FROM audit_log WHERE action = 'order.refund'"));
+
+  const plain = (await asCustomer('POST', '/api/support', { subject: 'Hi', body: 'Hello' })).data.threadId;
+  assert.equal((await asSupport('GET', `/inbox/${plain}`)).data.order, null);
+  assert.equal((await asSupport('POST', `/inbox/${plain}/refund`, { percent: 50 })).status, 404);
+});
+
 test('the dashboard adds up sales, income and orders, and hides money from support', async () => {
   const { adminInsights } = require('../src/insights');
   await h.pool.query('UPDATE vendors SET commission_percent = 10 WHERE id = ?', [vendor.id]);

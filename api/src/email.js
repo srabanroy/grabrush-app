@@ -68,10 +68,11 @@ async function sendOrderConfirmation(checkout) {
   const orders = checkout.orders.map(o => `
     <h3 style="margin:16px 0 4px">Order #${o.id}: ${o.quantity} x ${escapeHtml(o.name)}</h3>
     <p style="margin:0">${escapeHtml(o.vendorName)}<br>${escapeHtml(o.pickupLocation)}<br>
+    ${o.pickupPin ? `Pickup PIN: <strong>${o.pickupPin}</strong><br>` : ''}
     ${o.dineIn ? 'Dine in' : 'Pick up'}: <strong>${escapeHtml(formatWindow(o.pickupStart, o.pickupEnd, checkout.timeZone))}</strong><br>
     $${o.price.toFixed(2)}${o.serviceCharge > 0 ? `, including a $${o.serviceCharge.toFixed(2)} service charge` : ''}</p>`).join('');
   await send(checkout.email, 'Your GrabRush order is confirmed', `
-    <h2>Order confirmed</h2><p>Show the order number at the counter.</p>${orders}
+    <h2>Order confirmed</h2><p>${checkout.orders.some(o => o.pickupPin) ? 'At the counter, give your order number and PIN once you have your order.' : 'Show the order number at the counter.'}</p>${orders}
     <p>${checkout.discount ? `Promo discount: $${checkout.discount.toFixed(2)}<br>` : ''}${checkout.credit ? `GrabRush credit used: $${checkout.credit.toFixed(2)}<br>` : ''}Total paid: <strong>$${checkout.total.toFixed(2)}</strong></p>
     <p><strong>${escapeHtml(checkout.latePickupPolicy)}</strong></p>
     <p><a href="${config.baseUrl()}/my-orders">See your orders</a></p>`);

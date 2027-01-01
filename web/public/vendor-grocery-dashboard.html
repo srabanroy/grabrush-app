@@ -97,8 +97,9 @@
             const orderDetails = o.description || '';
             
             const pickupWindow = formatPickupWindow(o.pickup_start_time, o.pickup_end_time);
-            const statusClass = ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'completed' : 'in_progress';
-            const statusText = o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'New';
+            const missed = !o.dine_in && ['in_progress', 'ready'].includes(o.status) && new Date(o.pickup_end_time) < new Date();
+            const statusClass = missed || ['cancelled', 'unfulfilled'].includes(o.status) ? 'cancelled' : o.status === 'ready' ? 'ready' : o.status === 'completed' ? 'completed' : 'in_progress';
+            const statusText = missed ? 'Not collected' : o.status === 'unfulfilled' ? 'Not served' : o.status === 'cancelled' ? 'Cancelled' : o.status === 'ready' ? 'Ready' : o.status === 'completed' ? 'Done' : 'New';
             
             orderCard.innerHTML = `
               <div class="order-left">

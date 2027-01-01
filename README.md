@@ -431,11 +431,19 @@ A product's discount is a percentage off its price. Dates are stored in UTC.
 - A dine-in order not marked as served 30 minutes after its slot becomes `unfulfilled` and is partly refunded, at the vendor's
   rate (10% or more, `vendors.dine_in_refund_percent`).
 
-## Tap to Pickup
+## Pickup PIN
 
-While an order's pickup window is open, My orders and the order page show a green **Tap to Pickup** button. At the counter the
-customer slides a bar in front of the staff. That marks the order as picked up, saves the time in `orders.picked_up_at` and tells
-the store. The server checks the window. Stores can still mark an order as picked up themselves. Dine-in orders don't use it.
+Every pickup order has a 4-digit PIN (`orders.pickup_pin`), shown to the customer on My orders and the order page and in the
+confirmation email. Orders from one store in one checkout share it. At the counter the customer says it and the staff type it on the
+Orders page (`POST /vendor/orders/:id/pickup`), which completes the order and saves the time in `orders.picked_up_at`. The store's API
+never returns the PIN. It works during the pickup window only, and five wrong tries pause the order for 15 minutes.
+
+- **No PIN by the end of the window:** the order counts as not collected. There is no refund and the store is still paid. Its status
+  stays `in_progress` or `ready`, and both sides are told once.
+- **Report a problem:** from the start of the window until 24 hours after pickup (or after a missed window), the customer can report one
+  problem per order. It opens a conversation in the back office inbox, where the team can refund 1 to 100% of the price, once. The refund
+  comes off the store's payout. Admins can change the 24 hours.
+- **Dine-in** has no PIN. The store marks it as served.
 
 ## Ratings
 

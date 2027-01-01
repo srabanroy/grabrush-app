@@ -25,7 +25,7 @@
       <p class="my-order-name">${order.quantity} × ${esc(order.name)}</p>
       <p>${esc(order.vendorName)}${order.pickupLocation ? `, ${esc(order.pickupLocation)}` : ''}</p>
       <p><strong>${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</strong></p>
-      ${GRPickup.button(order)}
+      ${GRPickup.pin(order)}
       <p>${order.checkoutId ? `<a href="/order-confirmation?checkout=${order.checkoutId}">Order details</a>` : ''}${moreWaiting ? ` · <a href="/my-orders">${moreWaiting} more waiting</a>` : ''}</p></section>`;
   }
 
@@ -47,8 +47,8 @@
 
   const labels = { in_progress: 'Being prepared', ready: 'Ready', completed: 'Picked up', cancelled: 'Cancelled', unfulfilled: 'Not fulfilled' };
   const orderCard = order => `<article class="my-order"><div class="my-order-top"><strong>${order.quantity} × ${esc(order.name)}</strong><span class="my-order-price">${money(order.price)}</span></div>
-    <p>${esc(order.vendorName)}, ${GR.day(order.createdAt)}. ${order.dineIn && order.status === 'completed' ? 'Served' : labels[order.status]}</p>
-    ${GRPickup.button(order)}${GRRating.line(order)}</article>`;
+    <p>${esc(order.vendorName)}, ${GR.day(order.createdAt)}. ${order.dineIn && order.status === 'completed' ? 'Served' : !order.dineIn && ['in_progress', 'ready'].includes(order.status) && new Date(order.pickupEnd) < new Date() ? 'Not collected' : labels[order.status]}</p>
+    ${GRPickup.pin(order)}${GRRating.line(order)}${GRPickup.report(order)}</article>`;
 
   async function load() {
     try {

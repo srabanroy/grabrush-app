@@ -271,7 +271,7 @@ test('live Stripe keys are refused outside production', () => {
   delete process.env.STRIPE_SECRET_KEY;
 });
 
-/* Tap to Pickup */
+/* Pickup PIN */
 
 async function paidOrder(box) {
   await add(await h.createBox(vendor.id, box));
@@ -279,45 +279,113 @@ async function paidOrder(box) {
   return (await h.one('SELECT id FROM orders ORDER BY id DESC LIMIT 1')).id;
 }
 
-test('sliding during the pickup window completes the order, records when, and tells the store', async () => {
+const pinOf = async id => (await h.one('SELECT pickup_pin FROM orders WHERE id = ?', [id])).pickup_pin;
+const collect = async (id, pin) => (await vendorLogin())('POST', `/vendor/orders/${id}/pickup`, { pin: pin ?? await pinOf(id) });
+const wrongPin = async id => String((Number(await pinOf(id)) + 1) % 10000).padStart(4, '0');
+const ended = (id, minutes = 1) => h.pool.query('UPDATE orders SET pickup_end_time = ? WHERE id = ?', [new Date(Date.now() - minutes * 60000), id]);
+const mine = async id => (await asCustomer('GET', '/api/orders')).data.orders.find(o => o.id === id);
+let vendorSession;
+const vendorLogin = async () => (vendorSession ||= await h.login(vendor.email));
+
+test('the customer sees a PIN, the store never does, and typing it completes the order', async () => {
   const id = await paidOrder({ startsIn: -1, endsIn: 1 });
-  const { status, data } = await asCustomer('POST', `/api/orders/${id}/pickup`);
+  const { pickupPin } = await mine(id);
+  assert.match(pickupPin, /^\d{4}$/);
+  const asVendor = await vendorLogin();
+  const list = await asVendor('GET', '/vendor/orders');
+  assert.ok(!Object.keys(list.data.data[0]).some(key => /pin/.test(key)), 'the store can\'t read the PIN');
+  assert.equal((await asVendor('PUT', `/vendor/orders/${id}/status`, { status: 'completed' })).status, 409, 'not without the PIN');
+  assert.equal((await asCustomer('POST', `/api/orders/${id}/pickup`)).status, 410, 'the customer can\'t complete it alone');
+  for (const bad of [Number(pickupPin), '12', 'abcd', null]) assert.equal((await asVendor('POST', `/vendor/orders/${id}/pickup`, { pin: bad })).status, 400);
+
+  const { status, data } = await collect(id, pickupPin);
   assert.equal(status, 200);
   assert.equal(data.order.status, 'completed');
-  assert.ok(Math.abs(new Date(data.order.pickedUpAt) - Date.now()) < 5000);
-  // A retry gives the same answer and doesn't tell the store twice.
-  const again = await asCustomer('POST', `/api/orders/${id}/pickup`);
-  assert.equal(again.status, 200);
-  assert.equal(again.data.order.pickedUpAt, data.order.pickedUpAt);
-  assert.equal((await h.one("SELECT COUNT(*) AS n FROM notifications WHERE recipient_type = 'vendor' AND title LIKE '%was picked up'")).n, 1);
+  const order = await mine(id);
+  assert.ok(Math.abs(new Date(order.pickedUpAt) - Date.now()) < 5000);
+  assert.equal(order.pickupPin, null);
+  assert.equal(order.canRate, true);
+  assert.equal((await h.one("SELECT COUNT(*) AS n FROM notifications WHERE recipient_type = 'customer' AND title LIKE '%was picked up'")).n, 1);
+  assert.equal((await collect(id, pickupPin)).status, 409);
   assert.equal((await asCustomer('POST', `/api/orders/${id}/cancel`)).status, 409);
-  const asVendor = await h.login(vendor.email);
-  assert.ok((await asVendor('GET', '/vendor/orders')).data.data[0].picked_up_at);
+  assert.equal((await asVendor('PUT', `/vendor/orders/${id}/status`, { status: 'ready' })).status, 409, 'a completed order can\'t be reopened');
 });
 
-test('pickup can\'t be confirmed before or after the window, or for a cancelled or dine-in order', async () => {
+test('five wrong PINs pause the order for 15 minutes', async () => {
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  const wrong = await wrongPin(id);
+  // Sent together, so none of them slips past the count.
+  const answers = await Promise.all(Array.from({ length: 5 }, () => collect(id, wrong)));
+  assert.deepEqual(answers.map(a => a.status).sort(), [400, 400, 400, 400, 429]);
+  assert.equal((await collect(id)).status, 429, 'even the right one waits');
+  await h.pool.query('UPDATE orders SET pin_locked_until = ? WHERE id = ?', [new Date(Date.now() - 1000), id]);
+  assert.equal((await collect(id)).status, 200);
+});
+
+test('a PIN only works in the pickup window, for that store, and never for dine-in', async () => {
   const early = await paidOrder({ startsIn: 5, endsIn: 7 });
-  assert.match((await asCustomer('POST', `/api/orders/${early}/pickup`)).data.error, /hasn't opened/);
+  assert.match((await collect(early)).data.error, /hasn't opened/);
   await asCustomer('POST', `/api/orders/${early}/cancel`);
-  assert.match((await asCustomer('POST', `/api/orders/${early}/pickup`)).data.error, /cancelled/);
+  assert.match((await collect(early)).data.error, /cancelled/);
 
   const late = await paidOrder({ startsIn: -1, endsIn: 1 });
-  await h.pool.query('UPDATE orders SET pickup_end_time = ? WHERE id = ?', [new Date(Date.now() - 60000), late]);
-  assert.match((await asCustomer('POST', `/api/orders/${late}/pickup`)).data.error, /window has ended/);
+  const other = await h.login((await h.createVendor('Other store')).email);
+  assert.equal((await other('POST', `/vendor/orders/${late}/pickup`, { pin: await pinOf(late) })).status, 404);
+  assert.equal((await asCustomer('POST', `/vendor/orders/${late}/pickup`, { pin: await pinOf(late) })).status, 403);
+  await ended(late);
+  assert.match((await collect(late)).data.error, /not collected/);
+  assert.equal((await mine(late)).pickupPin, null);
 
   const dineIn = await paidOrder({ startsIn: -1, endsIn: 1 });
   await h.pool.query('UPDATE orders SET dine_in = TRUE WHERE id = ?', [dineIn]);
-  assert.equal((await asCustomer('POST', `/api/orders/${dineIn}/pickup`)).status, 409);
-  for (const id of [late, dineIn]) assert.equal((await h.one('SELECT status FROM orders WHERE id = ?', [id])).status, 'in_progress');
+  assert.equal((await collect(dineIn)).status, 409);
+  assert.equal((await mine(dineIn)).pickupPin, null);
 });
 
-test('only the customer who ordered can confirm pickup', async () => {
+test('orders from one store in one checkout share a PIN', async () => {
+  await add(await h.createBox(vendor.id, { startsIn: -1, endsIn: 1 }));
+  await add(await h.createBox(vendor.id, { startsIn: -1, endsIn: 1, title: 'Second box' }));
+  await confirm();
+  const [rows] = await h.pool.query('SELECT id, pickup_pin FROM orders');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].pickup_pin, rows[1].pickup_pin);
+});
+
+test('an order nobody confirmed is not collected: both sides hear once, nothing is refunded', async () => {
   const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await ended(id);
+  await orders.noticeMissedPickups();
+  await orders.noticeMissedPickups();
+  const [told] = await h.pool.query("SELECT recipient_type FROM notifications WHERE title LIKE '%wasn''t collected' ORDER BY recipient_type");
+  assert.deepEqual(told.map(n => n.recipient_type).sort(), ['customer', 'vendor']);
+  const order = await mine(id);
+  assert.equal(order.refundStatus, 'none');
+  assert.equal(order.canReport, true);
+  assert.equal((await (await vendorLogin())('PUT', `/vendor/orders/${id}/status`, { status: 'ready' })).status, 409);
+});
+
+test('a customer can report a problem once, from when pickup opens until 24 hours after', async () => {
+  const report = (id, body = { kind: 'missing', details: 'The store was closed' }, as = asCustomer) => as('POST', `/api/orders/${id}/problem`, body);
+  const early = await paidOrder({ startsIn: 5, endsIn: 7 });
+  assert.match((await report(early)).data.error, /once pickup opens/);
+
+  const id = await paidOrder({ startsIn: -1, endsIn: 1 });
+  assert.equal((await report(id, { kind: 'toString' })).status, 400);
   const other = await h.login((await h.createCustomer()).email);
-  assert.equal((await other('POST', `/api/orders/${id}/pickup`)).status, 404);
-  const asVendor = await h.login(vendor.email);
-  assert.equal((await asVendor('POST', `/api/orders/${id}/pickup`)).status, 401);
-  assert.equal((await h.one('SELECT status FROM orders WHERE id = ?', [id])).status, 'in_progress');
+  assert.equal((await report(id, undefined, other)).status, 404);
+  const answers = await Promise.all([report(id), report(id)]);
+  assert.deepEqual(answers.map(a => a.status).sort(), [200, 409]);
+  const order = await mine(id);
+  const { thread } = (await asCustomer('GET', `/api/support/${order.problemThreadId}`)).data;
+  assert.match(thread.subject, new RegExp(`Order #${id}: I didn't get my order`));
+  assert.match(thread.messages[0].body, /The store was closed/);
+  assert.equal(order.canReport, false);
+
+  const old = await paidOrder({ startsIn: -1, endsIn: 1 });
+  await ended(old, 23 * 60);
+  assert.equal((await mine(old)).canReport, true);
+  await ended(old, 25 * 60);
+  assert.match((await report(old)).data.error, /up to 24 hours/);
 });
 
 test('the vendor payouts page opens', async () => {
@@ -335,7 +403,7 @@ test('a picked-up order can be rated once, each part on its own, and the store s
   const saved = async () => (await asCustomer('GET', '/api/orders')).data.orders.find(o => o.id === id);
   assert.equal((await saved()).canRate, false);
   assert.equal((await rate({ pickup: 5 })).status, 409, 'not before pickup');
-  await asCustomer('POST', `/api/orders/${id}/pickup`);
+  await collect(id);
   assert.equal((await saved()).canRate, true);
 
   for (const bad of [{}, { pickup: 0 }, { quality: 6 }, { quantity: 4.5 }, { pickup: '5' }, { pickup: 5, quality: 9 }]) {
@@ -375,7 +443,7 @@ test('customers see a store\'s average once 5 orders are rated, with no names', 
     await add(box);
     await confirm();
     const { id } = await h.one('SELECT id FROM orders ORDER BY id DESC LIMIT 1');
-    await asCustomer('POST', `/api/orders/${id}/pickup`);
+    await collect(id);
     assert.equal((await asCustomer('POST', `/api/orders/${id}/rating`, { pickup, quality })).status, 200);
   };
   for (let i = 0; i < 4; i++) await rated(5, 4);

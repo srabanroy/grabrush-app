@@ -96,7 +96,7 @@
       ...i.lowRated.map(s => `<a href="#contacts/vendor/${s.id}">${esc(s.name)} is rated ${s.average.toFixed(1)} from ${plural(s.count, 'order')}</a>`)
     ].filter(Boolean);
     const total = Object.values(i.outcomes).reduce((a, b) => a + b, 0);
-    const outcomes = [['Picked up or served', 'done'], ['Still to come', 'waiting'], ['Pickup missed', 'missed'], ['Dine-in not served', 'notServed'], ['Cancelled', 'cancelled']]
+    const outcomes = [['Picked up or served', 'done'], ['Still to come', 'waiting'], ['Not collected', 'missed'], ['Dine-in not served', 'notServed'], ['Cancelled', 'cancelled']]
       .map(([name, key]) => ({ name, value: i.outcomes[key], text: `${i.outcomes[key]} (${Math.round(i.outcomes[key] / total * 100)}%)` })).filter(o => o.value);
 
     main.innerHTML = head('Dashboard', [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days']].map(([n, label]) =>
@@ -230,14 +230,28 @@
       ]), 'No conversations here.');
   }
 
+  function orderPanel(o) {
+    const refunded = (o.refundAmount || 0) + o.refundCredit;
+    const state = o.status === 'completed' ? (o.pickedUpAt ? `Picked up, PIN entered ${when(o.pickedUpAt)}` : 'Picked up, no PIN') : o.missed ? 'Not collected, no PIN entered' : words(o.status);
+    return `<h2>Order #${o.id}</h2><p>${o.quantity} × ${esc(o.name)}, ${money(o.price)}<br>${esc(o.vendorName)}</p>
+      <p>${state}<br><span class="muted">Pickup ${when(o.pickupStart)}${o.pickupStart ? ' to ' : 'by '}${when(o.pickupEnd)}</span></p>
+      ${refunded ? `<p>${money(refunded)} ${o.refundStatus === 'refunded' ? 'refunded' : 'refund on its way'}</p>` : ''}
+      ${o.canRefund && can('refunds') ? '<button type="button" class="btn" data-refund>Refund</button>' : ''}`;
+  }
+
   async function thread(params, id) {
-    const [{ thread: t }, { tags, staff }] = await Promise.all([call(`/inbox/${id}`), call('/inbox')]);
+    const [{ thread: t, order }, { tags, staff }] = await Promise.all([call(`/inbox/${id}`), call('/inbox')]);
     main.innerHTML = `<p><a href="#inbox">Inbox</a></p>` + head(esc(t.subject))
       + `<div class="two"><section class="panel">${t.messages.map(m => `<div class="bubble ${m.fromStaff ? 'ours' : ''}"><strong>${esc(m.author)}</strong> <span class="muted">${when(m.at)}</span><p>${esc(m.body)}</p></div>`).join('')}
         <form class="stack" id="reply"><label>Reply<textarea name="body" rows="5" required maxlength="5000"></textarea></label><button class="btn main">Send reply</button></form></section>
       <form class="panel stack" id="props"><h2>${t.contactId ? `<a href="#contacts/${t.contactType}/${t.contactId}">${esc(t.name)}</a>` : esc(t.name)}</h2><p class="muted">${esc(t.email)}, ${esc(t.contactType)}</p>
         <label>Status<select name="status">${options(STATUSES, t.status)}</select></label><label>Tag<select name="tag">${options([['', 'None'], ...tags], t.tag)}</select></label>
-        <label>Handled by<select name="assignedTo">${options([['', 'Nobody'], ...staff.map(s => [s.id, s.name])], t.assignedTo)}</select></label></form></div>`;
+        <label>Handled by<select name="assignedTo">${options([['', 'Nobody'], ...staff.map(s => [s.id, s.name])], t.assignedTo)}</select></label>${order ? orderPanel(order) : ''}</form></div>`;
+    on('[data-refund]', () => ask({
+      title: `Refund order #${order.id}`, danger: true, button: 'Refund', text: `${order.name}, ${money(order.price)}. It goes back to the customer and comes off ${order.vendorName}'s payout. The platform fee isn't refunded. An order can be refunded once.`,
+      fields: [{ name: 'percent', label: 'Percent of the price', type: 'number', value: 100, attributes: 'min="1" max="100" step="1"' }],
+      run: async v => { const { refund } = await call(`/inbox/${id}/refund`, 'POST', { percent: Number(v.percent) }); render(); toast(`$${refund} refunded`); }
+    }));
     document.getElementById('props').onchange = async event => {
       try { await call(`/inbox/${id}`, 'PUT', Object.fromEntries(new FormData(event.currentTarget))); toast('Saved'); } catch (error) { toast(error.message, true); }
     };

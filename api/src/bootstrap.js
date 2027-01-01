@@ -285,8 +285,19 @@ async function initDatabase() {
   await ensureColumn('orders','last_call_at','last_call_at DATETIME NULL');
   // What the items would have cost without the deal. Empty on orders from before this was saved.
   await ensureColumn('orders','original_price','original_price DECIMAL(10,2) NULL');
-  // When the customer slid to confirm pickup at the store. Empty when the store marked the order itself.
+  // When the store typed the customer's PIN. Empty on older orders the store marked without one.
   await ensureColumn('orders','picked_up_at','picked_up_at DATETIME NULL');
+  // The customer tells the store this PIN. It is never sent to the store's screens. Wrong tries are counted.
+  await ensureColumn('orders','pickup_pin','pickup_pin CHAR(4) NULL');
+  await ensureColumn('orders','pin_tries','pin_tries TINYINT NOT NULL DEFAULT 0');
+  await ensureColumn('orders','pin_locked_until','pin_locked_until DATETIME NULL');
+  // When both sides were told that the order wasn't collected.
+  await ensureColumn('orders','missed_at','missed_at DATETIME NULL');
+  await ensureColumn('orders','problem_at','problem_at DATETIME NULL');
+  await ensureColumn('orders','problem_thread_id','problem_thread_id INT NULL, ADD INDEX (problem_thread_id)');
+  // Open orders from before PINs get one too.
+  await executeQuery(`UPDATE orders SET pickup_pin = LPAD(FLOOR(RAND() * 10000), 4, '0')
+    WHERE pickup_pin IS NULL AND dine_in = FALSE AND status IN ('in_progress','ready','pending_payment')`);
 
   // One rating per picked-up order. A category the customer left out stays empty.
   await executeQuery(`CREATE TABLE IF NOT EXISTS ratings (

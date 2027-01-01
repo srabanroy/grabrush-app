@@ -4,6 +4,7 @@ const logger = require('./logger');
 const { executeQuery, pool } = require('../database');
 const config = require('./config');
 const offers = require('./offers');
+const orders = require('./orders');
 const settlements = require('./settlements');
 const insights = require('./insights');
 const { AdminError } = require('./staff');
@@ -385,7 +386,7 @@ router.get('/orders', requireVendor, async (req, res) => {
     const rawLimit = parseInt(req.query.limit, 10);
     const safeLimit = Number.isInteger(rawLimit) && rawLimit > 0 && rawLimit <= 200 ? rawLimit : 20;
     // Inline limit to avoid prepared statement issues with LIMIT ? on some MySQL versions
-    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.picked_up_at, o.order_type, o.created_at,
+    const ordersQuery = `SELECT o.id, o.price, o.quantity, o.dine_in, o.refund_amount + o.refund_credit AS refund_amount, o.description, o.pickup_start_time, o.pickup_end_time, o.status, o.picked_up_at, o.problem_at, o.order_type, o.created_at,
       r.pickup_stars, r.service_stars, r.quality_stars, r.quantity_stars,
       COALESCE(o.item_name, CASE WHEN o.order_type = 'mystery_box' THEN mb.title ELSE p.name END) AS item_title,
       CASE WHEN o.order_type = 'mystery_box' THEN (
@@ -417,20 +418,31 @@ router.put('/orders/:id/status', requireVendor, async (req, res) => {
     if (!allowed.includes(status)) return res.status(400).json({ success: false, error: 'Invalid status value' });
     const verifyResult = await executeQuery('SELECT id, user_id, status, dine_in FROM orders WHERE id = ? AND vendor_id = ?', [orderId, vendorId]);
     if (!verifyResult.success || verifyResult.data.length === 0) return res.status(404).json({ success: false, error: 'Order not found' });
-    const updateResult = await executeQuery(`UPDATE orders SET status = ? WHERE id = ? AND ${EARNING_ORDER}`, [status, orderId]);
+    // A pickup is finished with the customer's PIN. A finished order, or a pickup whose time is over, can't be changed.
+    if (status === 'completed' && !verifyResult.data[0].dine_in) return res.status(409).json({ success: false, error: 'Type the customer\'s PIN to complete this order' });
+    const updateResult = await executeQuery("UPDATE orders SET status = ? WHERE id = ? AND status IN ('in_progress','ready') AND (dine_in = TRUE OR pickup_end_time >= ?)", [status, orderId, new Date()]);
     if (!updateResult.success) return res.status(500).json({ success: false, error: updateResult.error });
     if (!updateResult.data.affectedRows) return res.status(409).json({ success: false, error: 'This order is already closed' });
     if (status === 'ready' && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'ready') {
       await notify('customer', verifyResult.data[0].user_id, { title: verifyResult.data[0].dine_in ? `Your table is ready: order #${orderId}` : `Order #${orderId} is ready for pickup`, link: '/my-orders' });
     }
-    // Pickup asks for stars right after the slide. Dine-in has no slide, so it asks here.
-    if (status === 'completed' && verifyResult.data[0].dine_in && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'completed') {
+    if (status === 'completed' && verifyResult.data[0].user_id && verifyResult.data[0].status !== 'completed') {
       await notify('customer', verifyResult.data[0].user_id, { title: 'How was your meal?', body: `Rate order #${orderId} from My orders.`, link: '/my-orders' });
     }
     res.json({ success: true, data: { id: orderId, status } });
   } catch (error) {
     logger.error('Update order status error', error);
     res.status(500).json({ success: false, error: 'Failed to update order status' });
+  }
+});
+
+router.post('/orders/:id/pickup', requireVendor, async (req, res) => {
+  try {
+    res.json({ success: true, order: await orders.collectOrder(req.session.userId, Number(req.params.id) || 0, req.body.pin) });
+  } catch (error) {
+    if (error instanceof orders.OrderError) return res.status(error.status).json({ success: false, error: error.message });
+    logger.error('Confirming a pickup failed', error);
+    res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' });
   }
 });
 

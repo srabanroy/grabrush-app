@@ -5,8 +5,8 @@ const { pool } = require('../database');
 const { hashToken, newToken } = require('./tokens');
 
 const PERMISSIONS = {
-  support: ['dashboard', 'accounts.view', 'crm', 'inbox'],
-  admin: ['dashboard', 'accounts.view', 'accounts.manage', 'staff', 'crm', 'inbox', 'ledger', 'settlements', 'rewards', 'rules', 'audit']
+  support: ['dashboard', 'accounts.view', 'crm', 'inbox', 'refunds'],
+  admin: ['dashboard', 'accounts.view', 'accounts.manage', 'staff', 'crm', 'inbox', 'refunds', 'ledger', 'settlements', 'rewards', 'rules', 'audit']
 };
 const can = (staff, permission) => (PERMISSIONS[staff.role] || []).includes(permission);
 

@@ -131,10 +131,15 @@ router.post('/api/orders/:id/cancel', api(async req => {
   return { order: await orders.cancelOrder(req.session.userId, id) };
 }));
 
-router.post('/api/orders/:id/pickup', api(async req => {
+// The customer used to confirm pickup here. Older phone apps get told what to do instead.
+router.post('/api/orders/:id/pickup', api(async () => {
+  throw new orders.OrderError(410, 'Tell the staff the PIN shown on your order. They confirm the pickup.');
+}));
+
+router.post('/api/orders/:id/problem', api(async req => {
   const id = positiveInt(req.params.id);
   if (!id) throw new orders.OrderError(404, 'Order not found');
-  return { order: await orders.confirmPickup(req.session.userId, id) };
+  return orders.reportProblem(req.session.userId, id, req.body);
 }));
 
 router.post('/api/orders/:id/rating', api(async req => {

@@ -1,4 +1,5 @@
 // Checkout, payment confirmation, cancellation and refunds.
+const crypto = require('crypto');
 const { pool } = require('../database');
 const logger = require('./logger');
 const config = require('./config');
@@ -12,6 +13,7 @@ const { rewardReferrals, REFERRAL } = require('./referrals');
 const { runSettlements } = require('./settlements');
 const { validTimeZone } = require('./dates');
 const { loadRules } = require('./settings');
+const { openThread } = require('./support');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -194,19 +196,22 @@ async function placeOrder(userId, { acceptedLatePolicy, timeZone, expectedTotal,
     // Held while the payment is open. releaseCheckout gives the use back if it is never paid.
     if (promo) await db.execute('UPDATE customer_promos SET uses = uses + 1 WHERE id = ?', [promo.id]);
 
+    // One PIN per store in this checkout, so the customer doesn't juggle several at the same counter.
+    const pins = new Map();
     for (const [index, line] of lines.entries()) {
+      if (!pins.has(line.vendorId)) pins.set(line.vendorId, newPin());
       const [taken] = await db.execute(
         `UPDATE ${stockTable(line.type)} SET quantity = quantity - ? WHERE id = ? AND quantity >= ?`, [line.quantity, line.id, line.quantity]);
       if (!taken.affectedRows) throw new OrderError(409, `${line.name} just sold out.`);
       await db.execute(
         `INSERT INTO orders (vendor_id, user_id, mystery_box_id, product_id, order_type, price, unit_price, quantity, item_name,
-           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, discount_share, cancel_hours, status, checkout_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
+           description, pickup_start_time, pickup_end_time, offer_id, dine_in, service_charge, original_price, credit_share, discount_share, cancel_hours, pickup_pin, status, checkout_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_payment', ?)`,
         [line.vendorId, userId, line.type === 'mystery_box' ? line.id : null, line.type === 'product' ? line.id : null,
           line.type, money(line.unitCents * line.quantity), money(line.unitCents), line.quantity, line.name,
           line.description || null, line.pickupStart || null,
           line.pickupEnd || new Date(now.getTime() + config.defaultPickupHours * HOUR),
-          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index] + discountShares[index]), money(discountShares[index]), config.cancelHoursBeforePickup, checkout.insertId]);
+          line.offerId || null, line.dineIn ? 1 : 0, money(toCents(line.serviceCharge || 0) * line.quantity), money(toCents(line.originalPrice) * line.quantity), money(creditShares[index] + discountShares[index]), money(discountShares[index]), config.cancelHoursBeforePickup, line.dineIn ? null : pins.get(line.vendorId), checkout.insertId]);
     }
     return { id: checkout.insertId, lines, credit: credit + discount, email: users[0].email };
   });
@@ -385,7 +390,12 @@ function toOrder(row) {
     pickupEnd: row.pickup_end_time,
     cancelBy: deadline,
     cancelHours: row.cancel_hours,
+    // Shown to the customer until the order is picked up or its time is over.
+    pickupPin: !row.dine_in && OPEN.includes(row.status) && new Date(row.pickup_end_time).getTime() >= Date.now() ? row.pickup_pin : null,
     pickedUpAt: row.picked_up_at,
+    canReport: canReport(row),
+    reportBy: reportDeadline(row),
+    problemThreadId: row.problem_thread_id,
     rating: row.rated ? { pickup: row.pickup_stars, service: row.service_stars, quality: row.quality_stars, quantity: row.quantity_stars } : null,
     canRate: row.status === 'completed' && !row.rated,
     canCancel: ['in_progress', 'ready'].includes(row.status) && !!deadline && deadline.getTime() >= Date.now(),
@@ -427,31 +437,150 @@ async function confirmReturn(userId, checkoutId) {
 
 /* ---------- Pickup ---------- */
 
-// The customer slides to confirm in front of the store's staff. Only counts during the pickup window.
-async function confirmPickup(userId, orderId, now = new Date()) {
-  const load = async () => (await pool.execute(`${ORDER_SELECT} WHERE o.id = ? AND o.user_id = ?`, [orderId, userId]))[0][0];
-  // One statement checks and saves, so a cancellation at the same moment can't also go through.
-  const [updated] = await pool.execute(
-    `UPDATE orders SET status = 'completed', picked_up_at = ? WHERE id = ? AND user_id = ? AND dine_in = FALSE
-     AND status IN ('in_progress','ready') AND (pickup_start_time IS NULL OR pickup_start_time <= ?) AND pickup_end_time >= ?`,
-    [now, orderId, userId, now, now]);
-  const row = await load();
+const PIN_TRIES = 5;
+const PIN_WAIT_MINUTES = 15;
+const OPEN = ['in_progress', 'ready'];
+const newPin = () => String(crypto.randomInt(10000)).padStart(4, '0');
+
+// The store's staff type the PIN the customer tells them. Only counts during the pickup window.
+async function collectOrder(vendorId, orderId, pin, now = new Date()) {
+  if (typeof pin !== 'string' || !/^\d{4}$/.test(pin)) throw new OrderError(400, 'Type the customer\'s 4-digit PIN');
+  // Nothing in here throws on a wrong PIN: that would undo the count of tries.
+  const outcome = await inTransaction(async db => {
+    const [[order]] = await db.execute('SELECT * FROM orders WHERE id = ? AND vendor_id = ? FOR UPDATE', [orderId, vendorId]);
+    if (!order || order.status === 'pending_payment') return { status: 404, message: 'Order not found' };
+    if (order.dine_in) return { status: 409, message: 'Dine-in orders don\'t use a PIN. Mark them as served.' };
+    if (order.status === 'completed') return { status: 409, message: 'This order was already picked up' };
+    if (!OPEN.includes(order.status)) return { status: 409, message: 'This order was cancelled' };
+    if (order.pickup_start_time && new Date(order.pickup_start_time) > now) return { status: 409, message: 'Pickup hasn\'t opened yet' };
+    if (new Date(order.pickup_end_time) < now) return { status: 409, message: 'The pickup time has ended, so this order counts as not collected' };
+    if (order.pin_locked_until && new Date(order.pin_locked_until) > now) {
+      return { status: 429, message: `Too many wrong PINs. Try again in ${Math.ceil((new Date(order.pin_locked_until) - now) / 60000)} minutes.` };
+    }
+    if (pin !== order.pickup_pin) {
+      const tries = order.pin_tries + 1;
+      const locked = tries >= PIN_TRIES;
+      await db.execute('UPDATE orders SET pin_tries = ?, pin_locked_until = ? WHERE id = ?',
+        [locked ? 0 : tries, locked ? new Date(now.getTime() + PIN_WAIT_MINUTES * 60000) : null, orderId]);
+      return locked ? { status: 429, message: `Too many wrong PINs. Try again in ${PIN_WAIT_MINUTES} minutes.` }
+        : { status: 400, message: `That PIN doesn't match order #${orderId}. Check the order number with the customer.` };
+    }
+    await db.execute("UPDATE orders SET status = 'completed', picked_up_at = ?, pin_tries = 0, pin_locked_until = NULL WHERE id = ?", [now, orderId]);
+    return { order };
+  });
+  if (!outcome.order) throw new OrderError(outcome.status, outcome.message);
+  const { order } = outcome;
+  if (order.user_id) {
+    try {
+      await notify('customer', order.user_id, { title: `Order #${orderId} was picked up`, body: `${order.quantity} x ${order.item_name}. Rate it, or report a problem, from My orders.`.slice(0, 500), link: '/my-orders' });
+    } catch (error) {
+      logger.error('Order picked up, but the notification failed', error);
+    }
+  }
+  return { id: order.id, status: 'completed', pickedUpAt: now };
+}
+
+// An order whose PIN wasn't typed in time counts as not collected: no refund, and the store is still paid.
+// Nothing about the order changes. Both sides are told once, so either can speak up.
+async function noticeMissedPickups(now = new Date()) {
+  const [due] = await pool.execute(
+    `SELECT o.id, o.user_id, o.vendor_id, o.item_name, o.quantity, o.problem_at, v.business_name FROM orders o JOIN vendors v ON v.id = o.vendor_id
+     WHERE o.dine_in = FALSE AND o.status IN ('in_progress','ready') AND o.checkout_id IS NOT NULL AND o.missed_at IS NULL
+       AND o.pickup_end_time < ? AND o.pickup_end_time > ? LIMIT 100`, [now, new Date(now.getTime() - 24 * HOUR)]);
+  for (const order of due) {
+    const [claimed] = await pool.execute("UPDATE orders SET missed_at = ? WHERE id = ? AND missed_at IS NULL AND status IN ('in_progress','ready')", [now, order.id]);
+    if (!claimed.affectedRows) continue;
+    try {
+      if (order.user_id && !order.problem_at) {
+        await notify('customer', order.user_id, {
+          title: `Order #${order.id} wasn't collected`,
+          body: `${order.item_name} from ${order.business_name}. ${config.latePickupPolicy} If something went wrong, report it within ${config.problemReportHours} hours.`.slice(0, 500), link: '/my-orders'
+        });
+      }
+      await notify('vendor', order.vendor_id, { title: `Order #${order.id} wasn't collected`, body: `${order.quantity} x ${order.item_name}. No PIN was entered in time. You are still paid for it.`.slice(0, 500), link: '/vendor/orders-page' });
+    } catch (error) {
+      logger.error(`Missed pickup notice for order ${order.id} failed`, error);
+    }
+  }
+}
+
+/* ---------- Problems with a pickup ---------- */
+
+const PROBLEMS = { missing: 'I didn\'t get my order', wrong: 'Something was wrong or missing', quality: 'The food wasn\'t good' };
+
+// From the moment pickup opens until some hours after the pickup, or after the end of a missed window.
+function reportDeadline(row) {
+  if (row.dine_in || ![...OPEN, 'completed'].includes(row.status)) return null;
+  const from = row.status === 'completed' && row.picked_up_at ? row.picked_up_at : row.pickup_end_time;
+  return from ? new Date(new Date(from).getTime() + config.problemReportHours * HOUR) : null;
+}
+
+function canReport(row, now = new Date()) {
+  const deadline = reportDeadline(row);
+  return !!deadline && !row.problem_at && deadline >= now
+    && (row.status === 'completed' || !row.pickup_start_time || new Date(row.pickup_start_time) <= now);
+}
+
+// Opens a conversation with support, who decide about a refund.
+async function reportProblem(userId, orderId, { kind, details } = {}, now = new Date()) {
+  const [[row]] = await pool.execute(`${ORDER_SELECT} WHERE o.id = ? AND o.user_id = ?`, [orderId, userId]);
   if (!row || row.status === 'pending_payment') throw new OrderError(404, 'Order not found');
-  if (!updated.affectedRows) {
-    if (row.dine_in) throw new OrderError(409, 'The store marks dine-in orders as served');
-    // Already picked up, such as a retry after a lost connection.
-    if (row.status === 'completed') return toOrder(row);
-    if (row.status === 'cancelled') throw new OrderError(409, 'This order was cancelled');
-    if (row.pickup_start_time && new Date(row.pickup_start_time) > now) throw new OrderError(409, 'Pickup hasn\'t opened yet');
-    throw new OrderError(409, 'The pickup window has ended. Please ask the store for help.');
+  if (!Object.hasOwn(PROBLEMS, kind)) throw new OrderError(400, 'Choose what went wrong');
+  const text = typeof details === 'string' ? details.trim() : '';
+  if (text.length > 2000) throw new OrderError(400, 'That message is too long');
+  if (row.problem_at) throw new OrderError(409, 'You already reported a problem with this order');
+  if (!canReport(row, now)) {
+    const deadline = reportDeadline(row);
+    throw new OrderError(409, deadline && deadline < now ? `Problems can be reported up to ${config.problemReportHours} hours after pickup. You can still write to us from the Help page.`
+      : 'You can report a problem once pickup opens');
   }
-  const order = toOrder(row);
+  const [claimed] = await pool.execute('UPDATE orders SET problem_at = ? WHERE id = ? AND problem_at IS NULL', [now, orderId]);
+  if (!claimed.affectedRows) throw new OrderError(409, 'You already reported a problem with this order');
   try {
-    await notify('vendor', row.vendor_id, { title: `Order #${orderId} was picked up`, body: `${order.quantity} x ${order.name}. The customer confirmed it.`, link: '/vendor/orders-page' });
+    const [[user]] = await pool.execute('SELECT name, email FROM users WHERE id = ?', [userId]);
+    const threadId = await openThread({
+      contactType: 'customer', contactId: userId, email: user.email, author: user.name || user.email, tag: 'Order',
+      subject: `Order #${orderId}: ${PROBLEMS[kind]}`, body: `${PROBLEMS[kind]}.${text ? `\n\n${text}` : ''}`
+    });
+    await pool.execute('UPDATE orders SET problem_thread_id = ? WHERE id = ?', [threadId, orderId]);
+    return { threadId };
   } catch (error) {
-    logger.error('Order picked up, but the notification failed', error);
+    await pool.execute('UPDATE orders SET problem_at = NULL WHERE id = ?', [orderId]);
+    throw error;
   }
-  return order;
+}
+
+// The order a support conversation is about, as the team sees it.
+async function orderOfThread(threadId, now = new Date()) {
+  const [[row]] = await pool.execute(`${ORDER_SELECT} WHERE o.problem_thread_id = ?`, [threadId]);
+  if (!row) return null;
+  const { id, name, quantity, price, status, vendorName, pickupStart, pickupEnd, pickedUpAt, refundStatus, refundAmount, refundCredit } = toOrder(row);
+  const missed = OPEN.includes(status) && new Date(pickupEnd) < now;
+  return { id, name, quantity, price, status, missed, vendorId: row.vendor_id, vendorName, pickupStart, pickupEnd, pickedUpAt, refundStatus, refundAmount, refundCredit,
+    canRefund: refundStatus === 'none' && !!row.checkout_id && (status === 'completed' || missed) };
+}
+
+// The team pays back part or all of a reported order. It comes off the store's sales. Each order is refunded once.
+async function refundReportedOrder(threadId, percent, now = new Date()) {
+  if (!Number.isInteger(percent) || percent < 1 || percent > 100) throw new OrderError(400, 'Refund must be a whole percent from 1 to 100');
+  const [[order]] = await pool.execute('SELECT * FROM orders WHERE problem_thread_id = ?', [threadId]);
+  if (!order) throw new OrderError(404, 'This conversation isn\'t about a reported order');
+  const total = Math.round(toCents(order.price) * percent / 100);
+  // Whatever part was paid with credit comes back as credit.
+  const creditBack = Math.round(total * toCents(order.credit_share) / Math.max(toCents(order.price), 1));
+  const [claimed] = await pool.execute(
+    `UPDATE orders SET refund_status = 'pending', refund_amount = ?, refund_credit = ? WHERE id = ? AND refund_status = 'none' AND checkout_id IS NOT NULL
+     AND (status = 'completed' OR (status IN ('in_progress','ready') AND pickup_end_time < ?))`, [money(total - creditBack), money(creditBack), order.id, now]);
+  if (!claimed.affectedRows) throw new OrderError(409, order.refund_status === 'none' ? 'This order can be refunded once its pickup time has ended' : 'This order already has a refund');
+  await refundOrder(order.id);
+  const refund = money(total);
+  try {
+    if (order.user_id) await notify('customer', order.user_id, { title: `$${refund} back for order #${order.id}`, body: `Support refunded ${percent}% of ${order.item_name}.`.slice(0, 500), link: '/my-orders' });
+    await notify('vendor', order.vendor_id, { title: `Order #${order.id} was refunded`, body: `The customer reported a problem. Support refunded ${percent}% ($${refund}), which comes off your payout.`, link: '/vendor/orders-page' });
+  } catch (error) {
+    logger.error(`Refund notice for order ${order.id} failed`, error);
+  }
+  return { orderId: order.id, refund };
 }
 
 // Stars out of 5 for pickup (service for dine-in), quality and quantity, once per finished order. Any of them can be left out.
@@ -659,7 +788,7 @@ async function sweep() {
        OR (refund_status = 'pending' AND COALESCE(cancelled_at, pickup_end_time) < ?) LIMIT 50`, [new Date(Date.now() - 2 * 60000)]);
     for (const order of refunds) await refundOrder(order.id);
     // One failing job must not hold up the others. Payouts go last, after refunds are in.
-    for (const job of [sendPickupReminders, refundUnfulfilledDineIn, publishOffers, rewardReferrals, runSettlements]) {
+    for (const job of [sendPickupReminders, noticeMissedPickups, refundUnfulfilledDineIn, publishOffers, rewardReferrals, runSettlements]) {
       try { await job(); } catch (error) { logger.error(`Upkeep job ${job.name} failed`, error); }
     }
   } catch (error) {
@@ -671,5 +800,5 @@ async function sweep() {
 
 module.exports = {
   OrderError, readCart, setCartItem, placeOrder, finalizeCheckout, releaseCheckout, syncCheckout,
-  confirmReturn, listOrders, getCheckout, confirmPickup, rateOrder, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
+  confirmReturn, listOrders, getCheckout, collectOrder, noticeMissedPickups, reportProblem, orderOfThread, refundReportedOrder, rateOrder, cancelOrder, sendPickupReminders, refundUnfulfilledDineIn, sweep
 };

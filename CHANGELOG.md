@@ -2,6 +2,26 @@
 
 What changed, why, and what to check before merging. Newest first. How each feature works day to day is in the [README](README.md).
 
+## January 1, 2027 (branch `user-stories/admin`): pickup PIN
+
+### Check before merging or deploying
+
+- **The phone app must change.** `POST /api/orders/:id/pickup` (Tap to Pickup) now answers 410. Show `pickupPin` from `/api/orders`
+  instead. An order is done when its `status` becomes `completed`.
+- **Stores can't mark a pickup order as picked up without the PIN any more**, and can't reopen a completed one. Dine-in is unchanged.
+- **Support staff can now refund** orders that a customer reported. Before, nobody could from the back office.
+- **Added on start-up:** the columns `pickup_pin`, `pin_tries`, `pin_locked_until`, `missed_at`, `problem_at` and `problem_thread_id`
+  on `orders`. Open orders get a PIN.
+
+### Added
+
+- **Pickup PIN**, in place of the slide: the customer says a 4-digit PIN and the staff type it on the Orders page.
+- **Not collected:** an order without a PIN by the end of its pickup time. No refund, and the store is still paid. Both are told.
+- **Report a problem**, for 24 hours after pickup. It reaches the inbox, with the order and a Refund button beside the conversation.
+  New business rule: "Time to report a problem".
+
+Files: `api/src/orders.js`, `web/public/pickup.js`, `web/public/vendor-orders.html`, `web/public/admin.js`.
+
 ## January 1, 2027 (branch `user-stories/admin`): product photos
 
 ### Check before merging or deploying

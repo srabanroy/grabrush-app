@@ -51,6 +51,8 @@ module.exports = {
   defaultPickupHours: 24,
   // Groceries with less than this many hours before the end of their expiry day can't be listed or bought.
   minGroceryExpiryHours: 36,
+  // How long after pickup (or after a missed pickup window) a customer can report a problem.
+  problemReportHours: 24,
   // Reminders before the pickup deadline, and the last call.
   pickupReminderHours: 3,
   pickupLastCallHours: 1,

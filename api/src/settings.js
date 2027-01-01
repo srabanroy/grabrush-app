@@ -32,6 +32,7 @@ const GROUPS = [
     rules: [
       { key: 'rules.cancelHoursBeforePickup', label: 'Free cancellation ends', unit: 'hours before pickup', whole: true, min: 0, max: 72, hint: 'Orders already placed keep the limit they were bought with.' },
       { key: 'rules.defaultPickupHours', label: 'Time to pick up groceries', unit: 'hours after ordering', whole: true, min: 1, max: 72, shared: true, hint: 'Also used for items without a pickup window.' },
+      { key: 'rules.problemReportHours', label: 'Time to report a problem', unit: 'hours after pickup', whole: true, min: 1, max: 168, shared: true, hint: 'For an order that wasn\'t collected, counted from the end of its pickup time.' },
       { key: 'rules.pickupReminderHours', label: 'Pickup reminder', unit: 'hours before the deadline', whole: true, min: 1, max: 23, hint: 'Items with a pickup window get it when the window opens instead.' },
       { key: 'rules.pickupLastCallHours', label: 'Last call', unit: 'hours before the deadline', whole: true, min: 1, max: 12 },
       { key: 'rules.checkoutHoldMinutes', label: 'Hold items while the customer pays', unit: 'minutes', whole: true, min: 31, max: 720, hint: 'Stripe needs more than 30 minutes.' }

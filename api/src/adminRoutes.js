@@ -4,6 +4,7 @@ const { pool } = require('../database');
 const logger = require('./logger');
 const staffing = require('./staff');
 const support = require('./support');
+const orders = require('./orders');
 const settlements = require('./settlements');
 const credits = require('./credits');
 const { adminInsights } = require('./insights');
@@ -434,7 +435,17 @@ router.get('/api/inbox', api('inbox', async req => {
     stats: await support.stats(30), tags: support.TAGS, staff
   };
 }));
-router.get('/api/inbox/:id', api('inbox', async req => ({ thread: await support.getThread(idFrom(req)) })));
+router.get('/api/inbox/:id', api('inbox', async req => ({ thread: await support.getThread(idFrom(req)), order: await orders.orderOfThread(idFrom(req)) })));
+router.post('/api/inbox/:id/refund', api('refunds', async (req, staff) => {
+  try {
+    const { orderId, refund } = await orders.refundReportedOrder(idFrom(req), req.body.percent);
+    await audit(staff, 'order.refund', 'order', orderId, { percent: req.body.percent, amount: refund });
+    return { refund };
+  } catch (error) {
+    if (error instanceof orders.OrderError) throw new AdminError(error.status, error.message);
+    throw error;
+  }
+}));
 router.post('/api/inbox/:id/reply', api('inbox', async (req, staff) => {
   const { emailed } = await support.reply(staff, idFrom(req), text(req.body.body, 'Reply', 5000));
   return { emailed, thread: await support.getThread(idFrom(req)) };

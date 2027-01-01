@@ -9,7 +9,7 @@
     const now = Date.now();
     const start = order.pickupStart ? new Date(order.pickupStart).getTime() : 0;
     const end = new Date(order.pickupEnd).getTime();
-    if (now > end) return order.dineIn ? 'Dine-in has ended' : 'Pickup time has passed';
+    if (now > end) return order.dineIn ? 'Dine-in has ended' : 'Not collected. Pickup time has passed';
     return now < start ? `${order.dineIn ? 'Dine-in' : 'Pickup'} opens in ${GR.duration(start - now)}` : `${GR.duration(end - now)} left to ${order.dineIn ? 'dine in' : 'pick up'}`;
   }
 
@@ -24,8 +24,9 @@
       ${order.dineIn && !cancelled ? `<div class="dine-in-valid">Valid for dine-in until ${GR.time(order.pickupEnd)}</div>` : ''}
       <div class="pickup-time-large">${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</div>
       ${cancelled || order.status === 'completed' ? '' : `<div class="pickup-countdown" data-order="${order.id}">${countdown(order)}</div>`}
-      ${GRPickup.button(order)}
+      ${GRPickup.pin(order)}
       ${GRRating.line(order)}
+      ${GRPickup.report(order)}
       ${order.closingTime ? `<div class="shop-closes-row"><span>Store closes</span><strong>${GR.clock(order.closingTime)}</strong></div>` : ''}
       <div class="order-details-section">
         <div class="detail-row"><span class="detail-label">Item</span><span class="detail-value">${order.quantity} × ${esc(order.name)}</span></div>
@@ -51,7 +52,7 @@
       </div>
       <div class="disclaimer-section">
         <div class="warning-message"><span>${esc(checkout.latePickupPolicy)}</span></div>
-        <p class="disclaimer-text">${checkout.orders.some(o => !o.dineIn) ? 'At the counter, press Tap to Pickup and slide in front of the staff.' : 'Show the order number to the staff.'} Contact the restaurant directly about any food allergies.</p>
+        <p class="disclaimer-text">${checkout.orders.some(o => !o.dineIn) ? 'At the counter, give your order number. Once you have your order, tell the staff your PIN.' : 'Show the order number to the staff.'} Contact the restaurant directly about any food allergies.</p>
         <p><a class="orders-link" href="/my-orders">See all my orders</a></p>
       </div>`;
   }

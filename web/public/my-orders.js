@@ -21,14 +21,16 @@
         ? `<button type="button" class="order-cancel" data-cancel="${order.id}">Cancel order</button><span class="order-note">Free until ${GR.time(order.cancelBy)}, ${GR.day(order.cancelBy)}</span>`
         : `<span class="order-note">Can't be cancelled within ${order.cancelHours} hour${order.cancelHours === 1 ? '' : 's'} of ${order.dineIn ? 'dine-in' : 'pickup'}</span>`;
     return `<article class="my-order">
-      <div class="my-order-top"><strong>Order #${order.id}</strong><span class="order-pill ${missed ? 'cancelled' : order.status}">${missed ? (order.dineIn ? 'Dine-in ended' : 'Pickup missed') : order.dineIn && order.status === 'ready' ? 'Table ready' : order.dineIn && order.status === 'completed' ? 'Served' : labels[order.status]}</span></div>
+      <div class="my-order-top"><strong>Order #${order.id}</strong><span class="order-pill ${missed ? 'cancelled' : order.status}">${missed ? (order.dineIn ? 'Dine-in ended' : 'Not collected') : order.dineIn && order.status === 'ready' ? 'Table ready' : order.dineIn && order.status === 'completed' ? 'Served' : labels[order.status]}</span></div>
       <p class="my-order-name">${order.quantity} × ${esc(order.name)}</p>
       <p>${esc(order.vendorName)}${order.pickupLocation ? `, ${esc(order.pickupLocation)}` : ''}</p>
       ${['cancelled', 'unfulfilled'].includes(order.status) ? `<p>${refundText(order)}</p>` : `<p>${order.dineIn ? `Valid for dine-in until ${GR.time(order.pickupEnd)}: ` : 'Pickup: '}<strong>${GR.pickupWindow(order.pickupStart, order.pickupEnd)}</strong></p>`}
+      ${!['cancelled', 'unfulfilled'].includes(order.status) && order.refundStatus !== 'none' ? `<p>${refundText(order)}</p>` : ''}
       <div class="my-order-bottom"><span class="my-order-price">${money(order.price)}</span>
         ${order.checkoutId ? `<a href="/order-confirmation?checkout=${order.checkoutId}">Details</a>` : ''}</div>
-      ${GRPickup.button(order)}
+      ${GRPickup.pin(order)}
       ${GRRating.line(order)}
+      ${GRPickup.report(order)}
       ${cancel ? `<div class="my-order-actions">${cancel}</div>` : ''}
     </article>`;
   }

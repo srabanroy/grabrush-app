@@ -24,6 +24,10 @@
       <h2>Completed</h2>
       <div class="orders-grid" id="grid-completed"></div>
     </div>
+    <div class="orders-section" id="section-missed">
+      <h2>Not collected</h2>
+      <div class="orders-grid" id="grid-missed"></div>
+    </div>
     <div class="orders-section" id="section-cancelled">
       <h2>Cancelled or not served</h2>
       <div class="orders-grid" id="grid-cancelled"></div>
@@ -32,35 +36,56 @@
   </div>
 <nav class="bottom-nav" data-nav="vendor-orders"></nav>
 <script src="/common.js"></script>
+  <dialog id="pinDialog" class="gr-dialog" aria-labelledby="pinTitle">
+    <h2 id="pinTitle"></h2>
+    <p id="pinItem"></p>
+    <form id="pinForm" class="pin-form">
+      <label>Customer's PIN<input id="pinInput" name="pin" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" autocomplete="off" required></label>
+      <p id="pinProblem" class="rating-problem" role="alert"></p>
+      <div class="rating-buttons"><button type="button" class="secondary" id="pinClose">Back</button><button>Complete order</button></div>
+    </form>
+    <small>The customer sees the PIN on their order. Hand over the order, then ask for it.</small>
+  </dialog>
   <script>
-    async function fetchJSON(url, options={}){ const res = await fetch(url, { headers:{'Content-Type':'application/json'}, ...options }); if(!res.ok) throw new Error('Request failed '+res.status); return res.json(); }
+    const fetchJSON = GR.request;
     function pickupWindow(s,e){ return e ? GR.pickupWindow(s,e) : ''; }
+
+    const waiting = o => ['in_progress', 'ready'].includes(o.status);
+    const isMissed = o => !o.dine_in && waiting(o) && new Date(o.pickup_end_time) < new Date();
 
     function orderCard(o){
       const div=document.createElement('div'); div.className='order-card';
       const type = o.order_type==='mystery_box' ? 'Mystery box' : 'Product';
       const details = o.order_type==='mystery_box' ? (o.mystery_box_product_names || 'Surprise selection') : (o.description || o.item_title || '');
       const when = pickupWindow(o.pickup_start_time, o.pickup_end_time);
-      const status = o.status === 'in_progress' ? 'New' : o.status === 'unfulfilled' ? `Not served, ${GR.money(o.refund_amount)} refunded` : o.status[0].toUpperCase() + o.status.slice(1);
+      const missed = isMissed(o);
+      const status = missed ? 'Not collected' : o.status === 'in_progress' ? 'New' : o.status === 'unfulfilled' ? `Not served, ${GR.money(o.refund_amount)} refunded` : o.status[0].toUpperCase() + o.status.slice(1);
       const rating = GR.ratingText({ pickup: o.pickup_stars, service: o.service_stars, quality: o.quality_stars, quantity: o.quantity_stars });
       div.innerHTML = `<div class="order-left">
           <div class="order-type">${type}, order #${o.id}</div>
           <div class="order-title">${o.quantity} × ${GR.esc(o.item_title || type)}</div>
           <div class="order-details">${GR.esc(details)}</div>
           ${when ? `<div class="order-pickup">${o.dine_in ? 'Dine in' : 'Pickup'}: ${when}</div>` : ''}
-          ${o.picked_up_at ? `<div class="order-proof">Customer confirmed pickup: ${GR.day(o.picked_up_at)}, ${GR.time(o.picked_up_at)}</div>` : ''}
+          ${o.picked_up_at ? `<div class="order-proof">PIN confirmed: ${GR.day(o.picked_up_at)}, ${GR.time(o.picked_up_at)}</div>` : ''}
+          ${o.problem_at ? '<div class="order-pickup">The customer reported a problem to support</div>' : ''}
+          ${o.status === 'completed' && o.refund_amount > 0 ? `<div class="order-pickup">${GR.money(o.refund_amount)} refunded by support</div>` : ''}
+          ${missed ? `<div class="order-pickup">No PIN was entered in time. ${o.refund_amount > 0 ? `${GR.money(o.refund_amount)} refunded by support.` : 'You are still paid.'}</div>` : ''}
           ${rating ? `<div class="order-pickup">Rating: ${rating}</div>` : ''}
         </div>
         <div class="order-right">
           <div class="order-price">${GR.money(o.price)}</div>
-          <span class="order-pill ${o.status}">${status}</span>
+          <span class="order-pill ${missed ? 'cancelled' : o.status}">${status}</span>
           <div class="order-actions"></div>
         </div>`;
       const actions = div.querySelector('.order-actions');
+      if(missed) return div;
       if(o.status==='in_progress'){
         const btn=document.createElement('button'); btn.textContent=o.dine_in ? 'Table ready' : 'Mark as ready'; btn.onclick=()=>updateStatus(o.id,'ready'); actions.appendChild(btn);
-      } else if(o.status==='ready'){
-        const btn=document.createElement('button'); btn.textContent=o.dine_in ? 'Mark as served' : 'Mark as picked up'; btn.onclick=()=>updateStatus(o.id,'completed'); actions.appendChild(btn);
+      } else if(o.status==='ready' && o.dine_in){
+        const btn=document.createElement('button'); btn.textContent='Mark as served'; btn.onclick=()=>updateStatus(o.id,'completed'); actions.appendChild(btn);
+      }
+      if(!o.dine_in && waiting(o) && (!o.pickup_start_time || new Date(o.pickup_start_time) <= new Date())){
+        const btn=document.createElement('button'); btn.textContent='Enter PIN'; btn.onclick=()=>askPin(o); actions.appendChild(btn);
       }
       return div;
     }
@@ -69,13 +94,13 @@
       try {
         const data = await fetchJSON('/vendor/orders?limit=200');
         if(!data.success) throw new Error('Failed to load orders');
-        const byStatus = { in_progress: [], ready: [], completed: [], cancelled: [] };
+        const byStatus = { in_progress: [], ready: [], completed: [], missed: [], cancelled: [] };
         data.data.forEach(o=>{ if(o.status==='unfulfilled') byStatus.cancelled.push(o); });
-        data.data.forEach(o=>{ if(byStatus[o.status]) byStatus[o.status].push(o); });
-        ['in_progress','ready','completed','cancelled'].forEach(st => {
+        data.data.forEach(o=>{ if(isMissed(o)) byStatus.missed.push(o); else if(byStatus[o.status]) byStatus[o.status].push(o); });
+        ['in_progress','ready','completed','missed','cancelled'].forEach(st => {
           const grid=document.getElementById('grid-'+st); grid.innerHTML='';
           if(byStatus[st].length===0){
-            const label = st==='in_progress' ? 'new' : st.replace('_',' ');
+            const label = st==='in_progress' ? 'new' : st==='missed' ? 'uncollected' : st.replace('_',' ');
             grid.innerHTML = `<div class='empty'>No ${label} orders</div>`;
           }
           else { byStatus[st].forEach(o=>grid.appendChild(orderCard(o))); }
@@ -85,10 +110,35 @@
 
     async function updateStatus(id,status){
       try {
-        await fetchJSON('/vendor/orders/'+id+'/status', { method:'PUT', body: JSON.stringify({ status }) });
+        await fetchJSON('/vendor/orders/'+id+'/status', { method:'PUT', body: { status } });
         loadOrders();
       } catch(e){ GR.toast(`Order #${id} was not updated. ${e.message}`, true); }
     }
+
+    const pinDialog = document.getElementById('pinDialog');
+    const pinInput = document.getElementById('pinInput');
+    const pinProblem = document.getElementById('pinProblem');
+    let pinOrder = null;
+    function askPin(o){
+      pinOrder = o;
+      document.getElementById('pinTitle').textContent = `Order #${o.id}`;
+      document.getElementById('pinItem').textContent = `${o.quantity} × ${o.item_title || 'Item'}`;
+      pinInput.value = ''; pinProblem.textContent = '';
+      pinDialog.showModal(); pinInput.focus();
+    }
+    document.getElementById('pinClose').addEventListener('click', () => pinDialog.close());
+    document.getElementById('pinForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const button = e.target.querySelector('button:not(#pinClose)');
+      button.disabled = true; pinProblem.textContent = '';
+      try {
+        await fetchJSON(`/vendor/orders/${pinOrder.id}/pickup`, { method: 'POST', body: { pin: pinInput.value } });
+        pinDialog.close();
+        GR.toast(`Order #${pinOrder.id} completed`);
+        loadOrders();
+      } catch (error) { pinProblem.textContent = error.message; pinInput.value = ''; pinInput.focus(); }
+      button.disabled = false;
+    });
 
     document.getElementById('refreshBtn').addEventListener('click', loadOrders);
     setInterval(() => { if (!document.hidden) loadOrders(); }, 30000);
